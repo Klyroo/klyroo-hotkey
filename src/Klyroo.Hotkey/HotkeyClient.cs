@@ -8,13 +8,16 @@ namespace Klyroo.Hotkey;
 public sealed partial class HotkeyClient
 {
     public Task<HotkeyAccount> GetAccountAsync(CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyAccount>("account", cancellationToken);
+        GetAsync("account", HotkeyJsonContext.Default.HotkeyAccount, cancellationToken);
 
     public Task<HotkeyWorkspace> GetWorkspaceAsync(CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyWorkspace>("workspace", cancellationToken);
+        GetAsync("workspace", HotkeyJsonContext.Default.HotkeyWorkspace, cancellationToken);
 
-    public Task<HotkeyWorkspace> UpdateWorkspaceAsync(WorkspaceUpdate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyWorkspace>(HttpMethod.Patch, "workspace", settings, idempotencyKey, cancellationToken);
+    public Task<HotkeyWorkspace> UpdateWorkspaceAsync(WorkspaceUpdate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return MutateAsync(HttpMethod.Patch, "workspace", settings, HotkeyJsonContext.Default.WorkspaceUpdate, HotkeyJsonContext.Default.HotkeyWorkspace, idempotencyKey, cancellationToken);
+    }
 
     public Task<HotkeyPage<HotkeyBrowser>> ListBrowsersAsync(BrowserFilter? filter = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default)
     {
@@ -24,7 +27,7 @@ public sealed partial class HotkeyClient
         };
         if (filter?.Metadata is { } metadata)
             query.AddRange(metadata.Select(pair => ($"metadata[{pair.Key}]", (string?)pair.Value)));
-        return ListAsync<HotkeyBrowser>("browsers", limit, after, cancellationToken, [.. query]);
+        return ListAsync("browsers", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyBrowser, cancellationToken, [.. query]);
     }
 
     public async IAsyncEnumerable<HotkeyBrowser> EnumerateBrowsersAsync(BrowserFilter? filter = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -44,10 +47,13 @@ public sealed partial class HotkeyClient
     }
 
     public Task<HotkeyBrowser> GetBrowserAsync(string browserId, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyBrowser>($"browsers/{Id(browserId)}", cancellationToken);
+        GetAsync($"browsers/{Id(browserId)}", HotkeyJsonContext.Default.HotkeyBrowser, cancellationToken);
 
-    public Task<HotkeyBrowser> CreateBrowserAsync(BrowserCreate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyBrowser>(HttpMethod.Post, "browsers", settings, idempotencyKey, cancellationToken);
+    public Task<HotkeyBrowser> CreateBrowserAsync(BrowserCreate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return MutateAsync(HttpMethod.Post, "browsers", settings, HotkeyJsonContext.Default.BrowserCreate, HotkeyJsonContext.Default.HotkeyBrowser, idempotencyKey, cancellationToken);
+    }
 
     public async Task<HotkeyBrowser> GetOrCreateBrowserAsync(BrowserCreate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
@@ -66,20 +72,23 @@ public sealed partial class HotkeyClient
         }
     }
 
-    public Task<HotkeyBrowser> UpdateBrowserAsync(string browserId, BrowserUpdate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyBrowser>(HttpMethod.Patch, $"browsers/{Id(browserId)}", settings, idempotencyKey, cancellationToken);
+    public Task<HotkeyBrowser> UpdateBrowserAsync(string browserId, BrowserUpdate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return MutateAsync(HttpMethod.Patch, $"browsers/{Id(browserId)}", settings, HotkeyJsonContext.Default.BrowserUpdate, HotkeyJsonContext.Default.HotkeyBrowser, idempotencyKey, cancellationToken);
+    }
 
     public Task<HotkeyBrowser> WakeBrowserAsync(string browserId, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyBrowser>(HttpMethod.Post, $"browsers/{Id(browserId)}/wake", null, idempotencyKey, cancellationToken);
+        MutateEmptyAsync(HttpMethod.Post, $"browsers/{Id(browserId)}/wake", HotkeyJsonContext.Default.HotkeyBrowser, idempotencyKey, cancellationToken);
 
     public Task<HotkeyBrowser> SleepBrowserAsync(string browserId, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyBrowser>(HttpMethod.Post, $"browsers/{Id(browserId)}/sleep", null, idempotencyKey, cancellationToken);
+        MutateEmptyAsync(HttpMethod.Post, $"browsers/{Id(browserId)}/sleep", HotkeyJsonContext.Default.HotkeyBrowser, idempotencyKey, cancellationToken);
 
     public Task<HotkeyBrowserDeletion> DeleteBrowserAsync(string browserId, CancellationToken cancellationToken = default) =>
-        ReadAsync<HotkeyBrowserDeletion>(HttpMethod.Delete, $"browsers/{Id(browserId)}", null, null, cancellationToken);
+        ReadAsync(HttpMethod.Delete, $"browsers/{Id(browserId)}", null, null, HotkeyJsonContext.Default.HotkeyBrowserDeletion, cancellationToken);
 
     public Task<HotkeyPage<HotkeyTab>> ListTabsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyTab>($"browsers/{Id(browserId)}/tabs", limit, after, cancellationToken);
+        ListAsync($"browsers/{Id(browserId)}/tabs", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyTab, cancellationToken);
 
     public Task<HotkeyAsk> CreateAskAsync(AskCreate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
@@ -92,23 +101,23 @@ public sealed partial class HotkeyClient
             throw new ArgumentException("The URL must be an HTTP or HTTPS address without credentials.", nameof(settings));
         if (settings.TimeoutMinutes is < 1 or > 1440)
             throw new ArgumentOutOfRangeException(nameof(settings), "The ask timeout must be between 1 and 1440 minutes.");
-        return MutateAsync<HotkeyAsk>(HttpMethod.Post, "asks", settings, idempotencyKey, cancellationToken);
+        return MutateAsync(HttpMethod.Post, "asks", settings, HotkeyJsonContext.Default.AskCreate, HotkeyJsonContext.Default.HotkeyAsk, idempotencyKey, cancellationToken);
     }
 
     public Task<HotkeyPage<HotkeyAsk>> ListAsksAsync(string? browserId = null, string? status = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyAsk>("asks", limit, after, cancellationToken, ("browser", browserId), ("status", status));
+        ListAsync("asks", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAsk, cancellationToken, ("browser", browserId), ("status", status));
 
     public Task<HotkeyAsk> GetAskAsync(string askId, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyAsk>($"asks/{Id(askId)}", cancellationToken);
+        GetAsync($"asks/{Id(askId)}", HotkeyJsonContext.Default.HotkeyAsk, cancellationToken);
 
     public Task<HotkeyAsk> CancelAskAsync(string askId, string? note = null, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyAsk>(HttpMethod.Post, $"asks/{Id(askId)}/cancel", new { note }, idempotencyKey, cancellationToken);
+        MutateAsync(HttpMethod.Post, $"asks/{Id(askId)}/cancel", new CancelAskBody(note), HotkeyJsonContext.Default.CancelAskBody, HotkeyJsonContext.Default.HotkeyAsk, idempotencyKey, cancellationToken);
 
     public Task<HotkeyAsk> RenewAskLinkAsync(string askId, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync<HotkeyAsk>(HttpMethod.Post, $"asks/{Id(askId)}/link", null, idempotencyKey, cancellationToken);
+        MutateEmptyAsync(HttpMethod.Post, $"asks/{Id(askId)}/link", HotkeyJsonContext.Default.HotkeyAsk, idempotencyKey, cancellationToken);
 
     public Task<HotkeyPage<HotkeySignIn>> ListSignInsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeySignIn>($"browsers/{Id(browserId)}/sign_ins", limit, after, cancellationToken);
+        ListAsync($"browsers/{Id(browserId)}/sign_ins", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeySignIn, cancellationToken);
 
     public Task ForgetSignInAsync(string browserId, string signInId, CancellationToken cancellationToken = default) =>
         DeleteAsync($"browsers/{Id(browserId)}/sign_ins/{Id(signInId)}", cancellationToken);
@@ -118,23 +127,23 @@ public sealed partial class HotkeyClient
         ArgumentNullException.ThrowIfNull(settings);
         if (settings.Mode is not ("view" or "interact") || settings.ExpiresIn is < 30 or > 86400 || settings.Sites is { Count: > 3 })
             throw new ArgumentException("Invalid embed mode, expiration or site count.", nameof(settings));
-        return ReadAsync<HotkeyEmbed>(HttpMethod.Post, $"browsers/{Id(browserId)}/embed", settings, null, cancellationToken);
+        return ReadAsync(HttpMethod.Post, $"browsers/{Id(browserId)}/embed", Serialize(settings, HotkeyJsonContext.Default.EmbedCreate), null, HotkeyJsonContext.Default.HotkeyEmbed, cancellationToken);
     }
 
     public Task<HotkeyPage<HotkeyEmbed>> ListEmbedsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyEmbed>($"browsers/{Id(browserId)}/embeds", limit, after, cancellationToken);
+        ListAsync($"browsers/{Id(browserId)}/embeds", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEmbed, cancellationToken);
 
     public Task<HotkeyEmbed> GetEmbedAsync(string embedId, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyEmbed>($"embeds/{Id(embedId)}", cancellationToken);
+        GetAsync($"embeds/{Id(embedId)}", HotkeyJsonContext.Default.HotkeyEmbed, cancellationToken);
 
     public Task RevokeEmbedAsync(string embedId, CancellationToken cancellationToken = default) =>
         DeleteAsync($"embeds/{Id(embedId)}", cancellationToken);
 
     public Task<HotkeyPage<HotkeyDownload>> ListDownloadsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyDownload>($"browsers/{Id(browserId)}/downloads", limit, after, cancellationToken);
+        ListAsync($"browsers/{Id(browserId)}/downloads", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyDownload, cancellationToken);
 
     public Task<HotkeyDownload> GetDownloadAsync(string downloadId, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyDownload>($"downloads/{Id(downloadId)}", cancellationToken);
+        GetAsync($"downloads/{Id(downloadId)}", HotkeyJsonContext.Default.HotkeyDownload, cancellationToken);
 
     public Task CopyDownloadToAsync(string downloadId, Stream destination, CancellationToken cancellationToken = default) =>
         CopyToAsync($"downloads/{Id(downloadId)}/content", destination, "*/*", cancellationToken);
@@ -143,21 +152,21 @@ public sealed partial class HotkeyClient
         DeleteAsync($"downloads/{Id(downloadId)}", cancellationToken);
 
     public Task<HotkeyPage<HotkeyEvent>> ListEventsAsync(string? browserId = null, string? type = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyEvent>("events", limit, after, cancellationToken, ("browser", browserId), ("type", type));
+        ListAsync("events", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEvent, cancellationToken, ("browser", browserId), ("type", type));
 
     public Task<HotkeyUsagePage> GetUsageAsync(DateOnly? from = null, DateOnly? to = null, string? browserId = null, string? externalId = null, bool groupByExternalId = false, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyUsagePage>(Query("usage", [.. UsageQuery(from, to, browserId, externalId, groupByExternalId), .. PageQuery(limit, after)]), cancellationToken);
+        GetAsync(Query("usage", [.. UsageQuery(from, to, browserId, externalId, groupByExternalId), .. PageQuery(limit, after)]), HotkeyJsonContext.Default.HotkeyUsagePage, cancellationToken);
 
     public Task CopyUsageCsvToAsync(Stream destination, DateOnly? from = null, DateOnly? to = null, string? browserId = null, string? externalId = null, bool groupByExternalId = false, CancellationToken cancellationToken = default) =>
         CopyToAsync(Query("usage", UsageQuery(from, to, browserId, externalId, groupByExternalId)), destination, "text/csv", cancellationToken);
 
     public Task<HotkeyPage<HotkeyAgentKey>> ListAgentKeysAsync(string? browserId = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyAgentKey>("agent_keys", limit, after, cancellationToken, ("browser", browserId));
+        ListAsync("agent_keys", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAgentKey, cancellationToken, ("browser", browserId));
 
     public Task<HotkeyAgentKey> CreateBrowserAgentKeyAsync(string browserId, string name, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return MutateAsync<HotkeyAgentKey>(HttpMethod.Post, "agent_keys", new { name, browser = Id(browserId) }, idempotencyKey, cancellationToken);
+        return MutateAsync(HttpMethod.Post, "agent_keys", new CreateAgentKeyBody(name, Id(browserId)), HotkeyJsonContext.Default.CreateAgentKeyBody, HotkeyJsonContext.Default.HotkeyAgentKey, idempotencyKey, cancellationToken);
     }
 
     public Task RevokeAgentKeyAsync(string keyId, CancellationToken cancellationToken = default) =>
@@ -169,21 +178,21 @@ public sealed partial class HotkeyClient
         if (settings.Url is null || settings.Events is not { Count: > 0 })
             throw new ArgumentException("An endpoint needs a URL and at least one event type.", nameof(settings));
         ValidateWebhookUrl(settings.Url);
-        return MutateAsync<HotkeyWebhookEndpoint>(HttpMethod.Post, "webhook_endpoints", settings, idempotencyKey, cancellationToken);
+        return MutateAsync(HttpMethod.Post, "webhook_endpoints", settings, HotkeyJsonContext.Default.WebhookEndpointSettings, HotkeyJsonContext.Default.HotkeyWebhookEndpoint, idempotencyKey, cancellationToken);
     }
 
     public Task<HotkeyPage<HotkeyWebhookEndpoint>> ListWebhookEndpointsAsync(int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync<HotkeyWebhookEndpoint>("webhook_endpoints", limit, after, cancellationToken);
+        ListAsync("webhook_endpoints", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyWebhookEndpoint, cancellationToken);
 
     public Task<HotkeyWebhookEndpoint> GetWebhookEndpointAsync(string endpointId, CancellationToken cancellationToken = default) =>
-        GetAsync<HotkeyWebhookEndpoint>($"webhook_endpoints/{Id(endpointId)}", cancellationToken);
+        GetAsync($"webhook_endpoints/{Id(endpointId)}", HotkeyJsonContext.Default.HotkeyWebhookEndpoint, cancellationToken);
 
     public Task<HotkeyWebhookEndpoint> UpdateWebhookEndpointAsync(string endpointId, WebhookEndpointSettings settings, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(settings);
         if (settings.Url is { } url)
             ValidateWebhookUrl(url);
-        return MutateAsync<HotkeyWebhookEndpoint>(HttpMethod.Patch, $"webhook_endpoints/{Id(endpointId)}", settings, idempotencyKey, cancellationToken);
+        return MutateAsync(HttpMethod.Patch, $"webhook_endpoints/{Id(endpointId)}", settings, HotkeyJsonContext.Default.WebhookEndpointSettings, HotkeyJsonContext.Default.HotkeyWebhookEndpoint, idempotencyKey, cancellationToken);
     }
 
     public Task DeleteWebhookEndpointAsync(string endpointId, CancellationToken cancellationToken = default) =>

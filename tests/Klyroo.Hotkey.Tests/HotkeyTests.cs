@@ -153,6 +153,60 @@ public sealed class HotkeyTests
         Assert.Null(HotkeyWebhook.VerifyAndRead(bytes, signature + ",v1=invalid", secret, now));
     }
 
+    [Fact]
+    public async Task ClientRejectsControlCharactersInApiKeyAndIdempotencyKey()
+    {
+        using var http = new HttpClient(new Stub((_, _) => Task.FromResult(Json(HttpStatusCode.OK, "{}"))));
+        Assert.Throws<ArgumentException>(() => new HotkeyClient(http, "bad\r\nX-Injected: 1"));
+        Assert.Throws<ArgumentException>(() => new HotkeyClient(http, "bad key with spaces"));
+        var client = new HotkeyClient(http, "valid-key");
+        await Assert.ThrowsAsync<ArgumentException>(() => client.CreateBrowserAsync(new BrowserCreate(ExternalId: "u1"), "bad\nid", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task OversizedErrorBodyIsDroppedSafelyWithoutBufferingUnboundedMemory()
+    {
+        var oversized = new string('x', 128 * 1024);
+        using var http = new HttpClient(new Stub((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.BadGateway)
+            {
+                Content = new StringContent(oversized, Encoding.UTF8, "text/html")
+            };
+            response.Headers.Add("Request-Id", "req_big");
+            return Task.FromResult(response);
+        }));
+
+        var error = await Assert.ThrowsAsync<HotkeyException>(() =>
+            new HotkeyClient(http, "test-key").CreateEmbedAsync("brw_example", new EmbedCreate(), TestContext.Current.CancellationToken));
+        Assert.Equal(HttpStatusCode.BadGateway, error.StatusCode);
+        Assert.Equal("req_big", error.RequestId);
+        Assert.Null(error.Code);
+    }
+
+    [Fact]
+    public async Task SourceGeneratedJsonSerializesCancelAskAndScopedAgentKeyCleanly()
+    {
+        var bodies = new List<string>();
+        using var http = new HttpClient(new Stub(async (request, cancellationToken) =>
+        {
+            bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (request.RequestUri!.AbsolutePath.EndsWith("/cancel", StringComparison.Ordinal))
+                return Json(HttpStatusCode.OK, """{"id":"ask_1","browser":{"id":"brw_1"},"status":"cancelled","note":"operator cancelled"}""");
+            return Json(HttpStatusCode.Created, """{"id":"key_1","name":"worker-1","browser":"brw_1","secret":"hk_scoped_123"}""");
+        }));
+
+        var client = new HotkeyClient(http, "test-key");
+        var ask = await client.CancelAskAsync("ask_1", "operator cancelled", "cancel-1", TestContext.Current.CancellationToken);
+        var key = await client.CreateBrowserAgentKeyAsync("brw_1", "worker-1", "key-1", TestContext.Current.CancellationToken);
+
+        Assert.Equal("cancelled", ask.Status);
+        Assert.Equal("key_1", key.Id);
+        Assert.Contains("\"note\":\"operator cancelled\"", bodies[0]);
+        Assert.Contains("\"name\":\"worker-1\"", bodies[1]);
+        Assert.Contains("\"browser\":\"brw_1\"", bodies[1]);
+    }
+
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

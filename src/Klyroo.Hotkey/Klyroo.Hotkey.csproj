@@ -2,6 +2,8 @@
   <PropertyGroup>
     <VersionPrefix>0.1.0</VersionPrefix>
     <VersionSuffix>preview.1</VersionSuffix>
+    <IsTrimmable>true</IsTrimmable>
+    <IsAotCompatible>true</IsAotCompatible>
     <Authors>Klyroo Contributors</Authors>
     <Description>Server-side .NET client for Hotkey cloud browser management, human handoffs and webhooks.</Description>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

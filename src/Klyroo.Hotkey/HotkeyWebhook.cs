@@ -15,7 +15,7 @@ public static class HotkeyWebhook
             return null;
 
         var separator = signature.IndexOf(",v1=", StringComparison.Ordinal);
-        if (separator < 3 || signature.Length - separator != 68)
+        if (separator < 3 || separator > 22 || signature.Length - separator != 68)
             return null;
         var timestampText = signature.AsSpan(2, separator - 2);
         var seconds = (now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds();
@@ -28,17 +28,40 @@ public static class HotkeyWebhook
             || written != expected.Length)
             return null;
 
-        using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, Encoding.UTF8.GetBytes(secret));
-        hmac.AppendData(Encoding.ASCII.GetBytes(signature[2..separator] + "."));
-        hmac.AppendData(rawBody);
+        // Avoid heap allocations for the timestamp prefix and standard-length secrets.
+        Span<byte> prefix = stackalloc byte[timestampText.Length + 1];
+        for (var i = 0; i < timestampText.Length; i++)
+            prefix[i] = (byte)timestampText[i];
+        prefix[timestampText.Length] = (byte)'.';
+
+        var secretByteCount = Encoding.UTF8.GetByteCount(secret);
+        byte[]? rentedSecret = null;
+        Span<byte> secretBytes = secretByteCount <= 256
+            ? stackalloc byte[secretByteCount]
+            : (rentedSecret = new byte[secretByteCount]);
+        Encoding.UTF8.GetBytes(secret, secretBytes);
+
         Span<byte> actual = stackalloc byte[32];
-        hmac.GetHashAndReset(actual);
+        try
+        {
+            using var hmac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, secretBytes);
+            hmac.AppendData(prefix);
+            hmac.AppendData(rawBody);
+            hmac.GetHashAndReset(actual);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(secretBytes);
+            if (rentedSecret is not null)
+                CryptographicOperations.ZeroMemory(rentedSecret);
+        }
+
         if (!CryptographicOperations.FixedTimeEquals(expected, actual))
             return null;
 
         try
         {
-            var result = JsonSerializer.Deserialize<HotkeyEvent>(rawBody, HotkeyClient.Json);
+            var result = JsonSerializer.Deserialize(rawBody, HotkeyJsonContext.Default.HotkeyEvent);
             return !string.IsNullOrWhiteSpace(result?.Id) && !string.IsNullOrWhiteSpace(result.Type) ? result : null;
         }
         catch (JsonException)

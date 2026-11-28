@@ -10,10 +10,13 @@ public static class HotkeyServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(getApiKey);
         return services.AddHttpClient("Klyroo.Hotkey")
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                UseCookies = false
+                UseCookies = false,
+                PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+                MaxResponseHeadersLength = 32
             })
             .AddTypedClient((http, provider) => new HotkeyClient(http, getApiKey(provider)));
     }

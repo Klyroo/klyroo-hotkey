@@ -56,4 +56,8 @@ No. `Klyroo.Hotkey` is an independently versioned, optional server-side library 
 
 **Does `HotkeyClient` own the `HttpClient`?**
 
-When you construct `new HotkeyClient(http, apiKey)` directly, the caller owns and manages `http`. When you register via `AddKlyrooHotkey`, `IHttpClientFactory` manages the handler lifetime with redirects and cookies disabled.
+When you construct `new HotkeyClient(http, apiKey)` directly, the caller owns and manages `http`. When you register via `AddKlyrooHotkey`, `IHttpClientFactory` manages a `SocketsHttpHandler` with `AllowAutoRedirect = false`, `UseCookies = false`, 2-minute connection pooling, 10-second connect timeout and a 32 KiB header limit.
+
+**Does `Klyroo.Hotkey` work with NativeAOT and trimming?**
+
+Yes. `Klyroo.Hotkey` declares `IsAotCompatible = true` and `IsTrimmable = true` and serializes every contract through a source-generated `System.Text.Json` context with zero runtime reflection. See [Platforms](platforms.md#nativeaot-and-trimming).

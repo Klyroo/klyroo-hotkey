@@ -2,18 +2,14 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 namespace Klyroo.Hotkey;
 
 public sealed partial class HotkeyClient
 {
+    private const int MaxErrorBodyBytes = 64 * 1024;
     private static readonly Uri Api = new("https://console.hotkey.so/v1/");
-    internal static readonly JsonSerializerOptions Json = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _authorization;
@@ -21,25 +17,47 @@ public sealed partial class HotkeyClient
     public HotkeyClient(HttpClient http, string apiKey)
     {
         ArgumentNullException.ThrowIfNull(http);
-        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
+        ValidateHeaderToken(apiKey, nameof(apiKey));
         _http = http;
         _authorization = new AuthenticationHeaderValue("Bearer", apiKey);
     }
 
-    private Task<T> GetAsync<T>(string path, CancellationToken cancellationToken) =>
-        ReadAsync<T>(HttpMethod.Get, path, null, null, cancellationToken);
+    private static byte[] Serialize<TBody>(TBody body, JsonTypeInfo<TBody> bodyTypeInfo) =>
+        JsonSerializer.SerializeToUtf8Bytes(body, bodyTypeInfo);
 
-    private Task<T> MutateAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey, CancellationToken cancellationToken)
+    private Task<T> GetAsync<T>(string path, JsonTypeInfo<T> responseTypeInfo, CancellationToken cancellationToken) =>
+        ReadAsync(HttpMethod.Get, path, null, null, responseTypeInfo, cancellationToken);
+
+    private Task<TResponse> MutateAsync<TBody, TResponse>(
+        HttpMethod method,
+        string path,
+        TBody body,
+        JsonTypeInfo<TBody> bodyTypeInfo,
+        JsonTypeInfo<TResponse> responseTypeInfo,
+        string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
         if (idempotencyKey is not null)
-            ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
-        return ReadAsync<T>(method, path, body, idempotencyKey ?? Guid.NewGuid().ToString("N"), cancellationToken);
+            ValidateHeaderToken(idempotencyKey, nameof(idempotencyKey));
+        return ReadAsync(method, path, Serialize(body, bodyTypeInfo), idempotencyKey ?? Guid.NewGuid().ToString("N"), responseTypeInfo, cancellationToken);
     }
 
-    private async Task<T> ReadAsync<T>(HttpMethod method, string path, object? body, string? idempotencyKey, CancellationToken cancellationToken)
+    private Task<TResponse> MutateEmptyAsync<TResponse>(
+        HttpMethod method,
+        string path,
+        JsonTypeInfo<TResponse> responseTypeInfo,
+        string? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        using var response = await SendAsync(method, path, body, idempotencyKey, "application/json", cancellationToken).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false)
+        if (idempotencyKey is not null)
+            ValidateHeaderToken(idempotencyKey, nameof(idempotencyKey));
+        return ReadAsync(method, path, null, idempotencyKey ?? Guid.NewGuid().ToString("N"), responseTypeInfo, cancellationToken);
+    }
+
+    private async Task<T> ReadAsync<T>(HttpMethod method, string path, byte[]? payload, string? idempotencyKey, JsonTypeInfo<T> responseTypeInfo, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(method, path, payload, idempotencyKey, "application/json", cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync(responseTypeInfo, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Hotkey returned an empty JSON result.");
     }
 
@@ -57,10 +75,9 @@ public sealed partial class HotkeyClient
         await response.Content.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, string? idempotencyKey, string accept, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, byte[]? payload, string? idempotencyKey, string accept, CancellationToken cancellationToken)
     {
         // Freeze the body: Hotkey compares the bytes when an idempotency key is replayed.
-        var payload = body is null ? null : JsonSerializer.SerializeToUtf8Bytes(body, body.GetType(), Json);
         var mayRetry = method == HttpMethod.Get || idempotencyKey is not null;
         for (var attempt = 0; ; attempt++)
         {
@@ -114,15 +131,20 @@ public sealed partial class HotkeyClient
         string? browser = null;
         try
         {
-            var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken).ConfigureAwait(false);
-            if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+            var raw = await ReadBoundedBytesAsync(response.Content, MaxErrorBodyBytes, cancellationToken).ConfigureAwait(false);
+            if (raw is { Length: > 0 })
             {
-                code = ReadString(error, "code");
-                requestId ??= ReadString(error, "request_id");
-                browser = ReadString(error, "browser");
-                if (retryAfter is null && error.TryGetProperty("retry_after", out var retry)
-                    && retry.ValueKind == JsonValueKind.Number && retry.TryGetInt32(out var seconds) && seconds >= 0)
-                    retryAfter = TimeSpan.FromSeconds(seconds);
+                using var doc = JsonDocument.Parse(raw);
+                var body = doc.RootElement;
+                if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                {
+                    code = ReadString(error, "code");
+                    requestId ??= ReadString(error, "request_id");
+                    browser = ReadString(error, "browser");
+                    if (retryAfter is null && error.TryGetProperty("retry_after", out var retry)
+                        && retry.ValueKind == JsonValueKind.Number && retry.TryGetInt32(out var seconds) && seconds >= 0)
+                        retryAfter = TimeSpan.FromSeconds(seconds);
+                }
             }
         }
         catch (JsonException)
@@ -134,11 +156,31 @@ public sealed partial class HotkeyClient
         return new HotkeyException(response.StatusCode, code, requestId, retryAfter, browser);
     }
 
+    private static async Task<byte[]?> ReadBoundedBytesAsync(HttpContent content, int maxBytes, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength is { } len && len > maxBytes)
+            return null;
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[4096];
+        var total = 0;
+        while (true)
+        {
+            var read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+                return buffer.ToArray();
+            total += read;
+            if (total > maxBytes)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+    }
+
     private static string? ReadString(JsonElement element, string property) =>
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private Task<HotkeyPage<T>> ListAsync<T>(string route, int? limit, string? after, CancellationToken cancellationToken, params (string, string?)[] filters) =>
-        GetAsync<HotkeyPage<T>>(Query(route, [.. filters, .. PageQuery(limit, after)]), cancellationToken);
+    private Task<HotkeyPage<T>> ListAsync<T>(string route, int? limit, string? after, JsonTypeInfo<HotkeyPage<T>> pageTypeInfo, CancellationToken cancellationToken, params (string, string?)[] filters) =>
+        GetAsync(Query(route, [.. filters, .. PageQuery(limit, after)]), pageTypeInfo, cancellationToken);
 
     private static (string, string?)[] PageQuery(int? limit, string? after)
     {
@@ -160,5 +202,15 @@ public sealed partial class HotkeyClient
         if (value.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('_' or '-')))
             throw new ArgumentException("Invalid Hotkey resource ID.", nameof(value));
         return value;
+    }
+
+    private static void ValidateHeaderToken(string value, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
+        foreach (var c in value)
+        {
+            if (c < 0x21 || c == 0x7f)
+                throw new ArgumentException("Header token must not contain whitespace or control characters.", paramName);
+        }
     }
 }
