@@ -2,28 +2,17 @@ title: Klyroo.Hotkey
 tagline: Cloud browsers and human handoffs from .NET
 accent: "#c85b37"
 headline: |
-  One browser per user.
-  A handoff when needed.
+  Browser sessions.
+  Human handoffs.
 lead: >-
   Manage persistent Hotkey browsers from a .NET backend. Give the right person an expiring link to complete a step, then resume when a signed event arrives.
 install: dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
 demo:
-  file: ReportingWorkflow.cs
-  code: |
-    var browser = await hotkey.GetOrCreateBrowserAsync(
-        new BrowserCreate(ExternalId: userId));
-
-    var ask = await hotkey.CreateAskAsync(new AskCreate(
-        browser.Id, "Sign in to your reporting portal",
-        Url: new Uri("https://reports.example.com/sign-in")));
-  focus: 4-6
-  result:
-    title: Example handoff status
-    output: |
-      Browser     Reporting workspace
-      Handoff     Sign in to your reporting portal
-      Status      Waiting for the user
+  board: hotkey
 nav:
   - group: Tutorial
     pages:
       - getting-started
+  - group: How-to guides
+    pages:
+      - guides
