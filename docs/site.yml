@@ -1,3 +1,4 @@
+# Settings of the documentation site of Klyroo.Hotkey, published at https://klyroo.github.io/klyroo-hotkey/ by .github/workflows/docs.yml.
 title: Klyroo.Hotkey
 tagline: Cloud browsers and human handoffs from .NET
 accent: "#c85b37"
@@ -16,3 +17,14 @@ nav:
   - group: How-to guides
     pages:
       - guides
+  - group: Reference
+    pages:
+      - page: api-reference
+        description: Every public class, record, property and method of Klyroo.Hotkey.
+        tocDepth: 4
+        indexText: false
+      - platforms
+      - faq
+  - group: Explanation
+    pages:
+      - concepts

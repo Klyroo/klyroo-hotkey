@@ -73,8 +73,18 @@ The client retries safe reads and supported idempotent writes a maximum of twice
 
 | | |
 | :--- | :--- |
-| [Getting started](docs/getting-started.md) | Build the package, register the client and connect it to Klyroo.Stack |
-| [Browser workflows](docs/guides.md) | Provision profiles, issue handoff links, verify events and embed live views |
+| [Getting started](docs/getting-started.md) | Step-by-step first integration |
+| [Guides](docs/guides.md) | Task-oriented recipes for profiles, handoffs, webhooks, embeds and testing |
+| [Concepts](docs/concepts.md) | Server-side ownership, scoped keys, retries and webhook verification |
+| [Platforms](docs/platforms.md) | Server hosting, Blazor render modes, .NET MAUI clients and trimming |
+| [API reference](docs/api-reference.md) | Every public type and member |
+| [FAQ](docs/faq.md) | Troubleshooting and limitations |
+
+## Compatibility
+
+- .NET 10 SDK (`net10.0`).
+- Server-side .NET library with no UI dependency (`Microsoft.Extensions.Http` only).
+- Blazor Web (Static SSR, Interactive Server, WebAssembly, Auto) and .NET MAUI apps (Blazor Hybrid and Native) connect through your authenticated backend API so API keys and webhook secrets never reach the client.
 
 ## Klyroo ecosystem
 

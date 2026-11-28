@@ -1,8 +1,15 @@
-# Connect Klyroo.Hotkey
+# Getting started
 
-Install the Hotkey client in your .NET 10 backend. It can run alongside Klyroo.Stack and serve a Blazor or MAUI frontend through your own API.
+Install `Klyroo.Hotkey` in your .NET 10 backend, register the typed HTTP client, provision one persistent cloud browser per user, request a human handoff and verify the signed webhook that resumes your workflow.
 
-## Build the package
+## Prerequisites
+
+- The **.NET 10 SDK** and a server-side host (`net10.0` ASP.NET Core API, Blazor Web App server project, or background worker).
+- A **Hotkey** workspace API key and webhook endpoint secret stored in server-side secret configuration (never shipped to a browser or mobile client).
+
+## Build and install the package
+
+`Klyroo.Hotkey` is packaged independently from this repository. Pack it to a local folder and add it to your server project:
 
 ```bash
 git clone https://github.com/Klyroo/klyroo-hotkey.git
@@ -14,9 +21,9 @@ dotnet restore /path/to/Server.csproj --source "$PWD/artifacts" --source https:/
 
 ## Register the client
 
-Set `Hotkey__ApiKey` in server-side secret configuration. Register the client in the server project.
+Store your key in server configuration (`Hotkey__ApiKey` in environment variables or user secrets) and register `HotkeyClient` in the server project's `Program.cs`:
 
-```csharp
+```csharp title="Program.cs"
 using Klyroo.Hotkey;
 
 builder.Services.AddKlyrooHotkey(
@@ -24,8 +31,58 @@ builder.Services.AddKlyrooHotkey(
         ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey."));
 ```
 
-Resolve each browser from the authenticated user's server-side mapping. Use a workspace key for provisioning and a browser-scoped key for user-specific operations.
+`AddKlyrooHotkey` configures a named `HttpClient` (`"Klyroo.Hotkey"`) with redirects and cookies disabled and binds `HotkeyClient` as a typed client.
+
+## Provision a browser and request a handoff
+
+In an authenticated server endpoint, resolve the current user's stable ID on the server and map it to their Hotkey browser:
+
+```csharp title="ReportingEndpoints.cs"
+using Klyroo.Hotkey;
+
+var browser = await hotkey.GetOrCreateBrowserAsync(
+    new BrowserCreate(
+        ExternalId: userId,
+        TimeZone: "Europe/Paris",
+        Languages: ["fr-FR"]),
+    idempotencyKey: provisioningOperationId,
+    cancellationToken: cancellationToken);
+
+var ask = await hotkey.CreateAskAsync(
+    new AskCreate(
+        Browser: browser.Id,
+        Reason: "Sign in to your reporting portal",
+        Url: new Uri("https://reports.example.com/sign-in")),
+    idempotencyKey: handoffOperationId,
+    cancellationToken: cancellationToken);
+```
+
+Store `browser.Id` in your server-side account mapping. Deliver `ask.Link` only to the authenticated session of the user who owns that browser.
+
+## Verify the signed webhook
+
+When the person finishes the handoff, Hotkey delivers a signed event to your webhook endpoint. Read the raw request bytes **before** parsing JSON and verify them with `HotkeyWebhook.VerifyAndRead`:
+
+```csharp title="HotkeyWebhookEndpoint.cs"
+using Klyroo.Hotkey;
+
+app.MapPost("/webhooks/hotkey", async (HttpRequest request, IConfiguration config) =>
+{
+    using var buffer = new MemoryStream();
+    await request.Body.CopyToAsync(buffer);
+    var signature = request.Headers["Hotkey-Signature"].ToString();
+    var secret = config["Hotkey:WebhookSecret"]
+        ?? throw new InvalidOperationException("Missing server setting Hotkey:WebhookSecret.");
+
+    var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secret);
+    if (delivery is null)
+        return Results.Unauthorized();
+
+    // Deduplicate on delivery.Id in durable storage before updating workflow state.
+    return Results.Ok();
+});
+```
 
 ## Connect it to Klyroo.Stack
 
-Follow the [Klyroo.Stack integration guide](https://klyroo.github.io/klyroo-stack/hotkey/) for registration alongside `AddKlyrooStack()`, handoff and webhook processing.
+`Klyroo.Hotkey` runs alongside `AddKlyrooStack()` in a Blazor Web or .NET MAUI backend. Follow the [Klyroo.Stack integration guide](https://klyroo.github.io/klyroo-stack/hotkey/) for full registration alongside Klyroo UI components, or continue with [Guides](guides.md) for embeds, downloads, scoped keys and testing.
