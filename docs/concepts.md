@@ -50,3 +50,11 @@ Because verification hashes the exact transmitted bytes, re-serializing a parsed
 Types that carry one-time links, embed tokens or secrets (`HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey`, `HotkeyWebhookEndpoint`) are sealed classes rather than C# `record` types. That prevents compiler-generated `ToString()` implementations from accidentally printing sensitive links or tokens into structured logs.
 
 `AddKlyrooHotkey` also disables `AllowAutoRedirect` and `UseCookies` on the underlying `HttpClientHandler` so bearer tokens are never forwarded to a redirect target and no ambient cookie state leaks between requests.
+
+## Design decisions and trade-offs
+
+- **Server-side only, outside `Klyroo.Stack`.** Keeping `Klyroo.Hotkey` as an optional server-side package avoids shipping API credential workflows into browser or mobile clients and avoids adding HTTP dependencies to apps that do not need cloud browsers. The cost is one extra package reference and registration call when you adopt it.
+- **Sealed classes for secret-bearing payloads.** Using sealed classes instead of `record` types for `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` stops default `ToString()` formatting from leaking expiring links or tokens into structured logs. The cost is losing compiler-synthesized value equality on those four types.
+- **Bounded retries with a 30-second ceiling.** Retrying up to twice for delays of 30 seconds or less absorbs brief transient faults without stalling HTTP request threads on long rate limits. Delays over 30 seconds throw `HotkeyException` with `RetryAfter` so a background queue can reschedule cleanly.
+- **No automatic retry on `CreateEmbedAsync`.** Minting an embed creates a new token per request, so blind retries could issue untracked live-view tokens. Callers explicitly decide when to mint another embed.
+- **Raw-byte HMAC verification before JSON parsing.** Hashing the exact HTTP body bytes avoids canonicalization bugs and blocks unauthenticated payloads before deserialization. The cost is that ASP.NET Core handlers must buffer the raw body stream before reading JSON.

@@ -1,5 +1,7 @@
 # FAQ
 
+Symptoms, causes and fixes for `HotkeyClient` and `HotkeyWebhook`, followed by known limitations and common questions.
+
 ## Troubleshooting
 
 **`HotkeyWebhook.VerifyAndRead` always returns `null`**

@@ -11,6 +11,12 @@ A server-side .NET 10 client for [Hotkey](https://docs.hotkey.so/). Add it to a 
 - **Live views**: display an authorized browser in an expiring read-only or interactive embed.
 - **Signed events**: verify webhook payloads before resuming a workflow or processing a download.
 
+## Packages
+
+| Package | Description |
+| :--- | :--- |
+| `Klyroo.Hotkey` | Server-side .NET 10 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only; built from source until published to NuGet. |
+
 ## Build and install
 
 From this repository, build the independently versioned NuGet package and add it to your server project from the local feed:
@@ -100,5 +106,9 @@ Klyroo is a family of independent .NET libraries that compose. Each one has its 
 | [Klyroo.Display](https://github.com/klyroo/klyroo-display) | Code highlighting, secret and file list components, media player controls and file preview |
 | [Klyroo.Spreadsheet](https://github.com/klyroo/klyroo-spreadsheet) | Import wizard for CSV, TSV and pasted data, with column and value mapping |
 | [Klyroo.Agent](https://github.com/klyroo/klyroo-agent) | Bridge that lets AI agents read and act on Klyroo forms, dashboards and imports |
-| **[Klyroo.Hotkey](https://github.com/klyroo/klyroo-hotkey)** | Server-side .NET client for Hotkey cloud browsers, human handoffs and signed events |
+| **[Klyroo.Hotkey](https://github.com/klyroo/klyroo-hotkey)** | Server-side .NET client for Hotkey cloud browsers, human handoffs and signed webhooks |
 | [Klyroo.Stack](https://github.com/klyroo/klyroo-stack) | Meta-package, MCP documentation server and `dotnet new` templates |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
