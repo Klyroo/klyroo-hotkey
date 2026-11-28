@@ -2,13 +2,23 @@
 
 A server-side .NET 10 client for [Hotkey](https://docs.hotkey.so/). Add it to a .NET backend to keep one cloud browser per user, request a human handoff and handle the events that follow.
 
+![Klyroo.Hotkey emblem](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/assets/hotkey.png)
+
+## Features
+
+- **Browser profiles**: provision a cloud browser per user and manage its lifecycle, locale and tabs.
+- **Human handoffs**: give a user an expiring link to complete a sign-in or confirmation.
+- **Live views**: display an authorized browser in an expiring read-only or interactive embed.
+- **Signed events**: verify webhook payloads before resuming a workflow or processing a download.
+
 ## Build and install
 
 From this repository, build the independently versioned NuGet package and add it to your server project from the local feed:
 
 ```bash
 dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
-dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.1 --source "$PWD/artifacts"
+dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.1 --no-restore
+dotnet restore /path/to/Server.csproj --source "$PWD/artifacts" --source https://api.nuget.org/v3/index.json
 ```
 
 ## Add a browser and request a handoff
@@ -17,15 +27,9 @@ dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.
 using Klyroo.Hotkey;
 
 // Configure this in the server project's Program.cs.
-builder.Services.AddHttpClient("Hotkey")
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false
-    })
-    .AddTypedClient((http, services) => new HotkeyClient(
-        http, services.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]
-            ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey.")));
+builder.Services.AddKlyrooHotkey(
+    services => services.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]
+        ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey."));
 ```
 
 Set `Hotkey__ApiKey` via the server's secret configuration. For every operation, resolve the Hotkey browser ID from your authenticated user's server-side mapping. Only the provisioning backend needs a workspace key. Use a key scoped to a single browser for that user's other operations.

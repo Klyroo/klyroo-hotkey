@@ -2,12 +2,30 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Klyroo.Hotkey.Tests;
 
 public sealed class HotkeyTests
 {
+    [Fact]
+    public async Task HostRegistrationResolvesTheClientAndUsesTheConfiguredKey()
+    {
+        var services = new ServiceCollection();
+        services.AddKlyrooHotkey(_ => "configured-test-key")
+            .ConfigurePrimaryHttpMessageHandler(() => new Stub((request, _) =>
+            {
+                Assert.Equal("configured-test-key", request.Headers.Authorization?.Parameter);
+                return Task.FromResult(Json(HttpStatusCode.OK, """{"id":"brw_example"}"""));
+            }));
+        using var provider = services.BuildServiceProvider();
+
+        var client = provider.GetRequiredService<HotkeyClient>();
+        var browser = await client.GetBrowserAsync("brw_example", TestContext.Current.CancellationToken);
+        Assert.Equal("brw_example", browser.Id);
+    }
+
     [Fact]
     public async Task ProvisioningRetriesWithIdenticalBodyAndKey()
     {
