@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Klyroo.Hotkey/Klyroo.Hotkey.csproj" />
+  <Project Path="tests/Klyroo.Hotkey.Tests/Klyroo.Hotkey.Tests.csproj" />
+</Solution>
