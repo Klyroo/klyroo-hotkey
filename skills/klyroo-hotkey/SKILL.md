@@ -1,0 +1,35 @@
+---
+name: klyroo-hotkey
+description: Server-side .NET 11 NativeAOT client for Hotkey cloud browser management, human-in-the-loop handoffs, and HMAC-SHA256 webhooks.
+---
+
+# Klyroo.Hotkey Skill
+
+Use `Klyroo.Hotkey` whenever a .NET 11 backend, worker, or ASP.NET Core / Blazor Server app needs to provision and control cloud browsers, generate short-lived embed URLs for human handoff, or verify Hotkey webhooks.
+
+## Package & Registration
+
+- **Package**: `Klyroo.Hotkey` (server-side only; never ship API keys in Blazor WebAssembly or MAUI client bundles).
+- **DI registration**:
+  ```csharp
+  builder.Services.AddKlyrooHotkey(sp =>
+      sp.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]!);
+  ```
+  `AddKlyrooHotkey` configures a hardened `SocketsHttpHandler` (`AllowAutoRedirect = false`, `UseCookies = false`, `AutomaticDecompression = DecompressionMethods.All` including `.NET 11` Zstandard).
+
+## Core APIs
+
+- **`HotkeyClient`**:
+  - `GetOrCreateBrowserAsync(new BrowserCreate(ExternalId: userId, ...))` — idempotent provisioning; verifies returned `ExternalId` on `409 browser_exists`.
+  - `CreateEmbedAsync(browserId, new EmbedCreate(...))` — non-retried, short-lived handoff URL for human intervention (MFA, CAPTCHA, login).
+  - `EnumerateBrowsersAsync(new BrowserFilter(...))` — cursor-paginated `IAsyncEnumerable<HotkeyBrowser>`.
+  - `CopyDownloadToAsync(downloadId, destination)` — streams downloads without buffering in memory.
+- **`HotkeyWebhook.VerifyAndRead(rawBody, signature, secret)`**:
+  - Constant-time HMAC-SHA256 verification over `"{timestamp}.{rawBody}"`, ±300 s replay window, stack-allocated key zeroization, source-generated JSON deserialization (`HotkeyJsonContext`).
+  - Always deduplicate deliveries by the returned `HotkeyEvent.Id`.
+
+## Security Rules
+
+- Keep `apiKey` and webhook `secret` strictly server-side.
+- Pass the **exact raw request bytes** (before JSON deserialization) to `HotkeyWebhook.VerifyAndRead`.
+- Never retry `CreateEmbedAsync` blindly without checking `HotkeyException.RetryAfter`.

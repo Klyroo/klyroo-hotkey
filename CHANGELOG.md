@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to `Klyroo.Hotkey` are documented in this file.
+
+## [0.1.0-preview.1]
+
+### Added
+- NativeAOT-compatible server-side `.NET 11` client (`HotkeyClient`) for Hotkey cloud browsers, profiles, files, downloads, embeds, and sessions.
+- Hardened `AddKlyrooHotkey(...)` DI registration with `SocketsHttpHandler` (`AllowAutoRedirect = false`, `UseCookies = false`, `DecompressionMethods.All` including `.NET 11` Zstandard).
+- Zero-allocation constant-time HMAC-SHA256 webhook verifier (`HotkeyWebhook.VerifyAndRead`) with ±5 minute replay protection and key zeroization.
+- Complete Diátaxis documentation suite, interactive playground in `klyroo-stack`, and AI agent skill.
