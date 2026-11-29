@@ -87,7 +87,7 @@ jobs:
           name: release
           path: release
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: release/nupkgs/*.nupkg
       - name: NuGet login (OIDC, short-lived API key)
