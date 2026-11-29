@@ -6,13 +6,13 @@ Where `Klyroo.Hotkey` runs, what its project file declares, how Blazor and .NET 
 
 | Property | `Klyroo.Hotkey` |
 | :--- | :--- |
-| Target framework | `net10.0` |
+| Target framework | `net11.0` |
 | `IsAotCompatible` | `true` |
 | `IsTrimmable` | `true` |
-| `SupportedPlatform` | none declared (plain .NET 10 class library) |
-| Dependencies | `Microsoft.Extensions.Http` (`10.0.15`) |
+| `SupportedPlatform` | none declared (plain .NET 11 class library) |
+| Dependencies | `Microsoft.Extensions.Http` (`11.0.0`) |
 
-The project builds with `TreatWarningsAsErrors = true`, and passes both `EnableAotAnalyzer=true` and `EnableTrimAnalyzer=true` with zero warnings.
+The project builds with `TreatWarningsAsErrors = true`, and passes both `EnableAotAnalyzer=true` and `EnableTrimAnalyzer=true` with zero warnings. `AddKlyrooHotkey` configures a hardened `SocketsHttpHandler` (`AllowAutoRedirect = false`, `UseCookies = false`, `AutomaticDecompression = DecompressionMethods.All` including .NET 11 Zstandard, `ConnectTimeout = 10s`, `PooledConnectionLifetime = 2m`, `MaxResponseHeadersLength = 32` KB).
 
 ## Server-side hosting model
 

@@ -1,10 +1,10 @@
 # Getting started
 
-Install `Klyroo.Hotkey` in your .NET 10 backend, register the typed HTTP client, provision one persistent cloud browser per user, request a human handoff, verify the signed webhook that resumes your workflow, and connect a Blazor or .NET MAUI client safely.
+Install `Klyroo.Hotkey` in your .NET 11 backend, register the typed HTTP client, provision one persistent cloud browser per user, request a human handoff, verify the signed webhook that resumes your workflow, and connect a Blazor or .NET MAUI client safely.
 
 ## Prerequisites
 
-- The **.NET 10 SDK** and a server-side host (`net10.0` ASP.NET Core minimal API, Blazor Web App server project, or background worker).
+- The **.NET 11 SDK** and a server-side host (`net11.0` ASP.NET Core minimal API, Blazor Web App server project, or background worker).
 - A **Hotkey** workspace API key and a webhook endpoint secret stored in server-side secret configuration (user secrets, environment variables, or a secret manager — never shipped to a browser or mobile binary).
 
 ## 1. Build and install the package

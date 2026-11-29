@@ -1,6 +1,6 @@
 # Klyroo.Hotkey
 
-A server-side .NET 10 client for [Hotkey](https://docs.hotkey.so/). Add it to a .NET backend to keep one cloud browser per user, request a human handoff and handle the events that follow.
+A server-side .NET 11 client for [Hotkey](https://docs.hotkey.so/). Add it to a .NET backend to keep one cloud browser per user, request a human handoff and handle the events that follow.
 
 ![Klyroo.Hotkey emblem](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/assets/hotkey.png)
 
@@ -15,7 +15,7 @@ A server-side .NET 10 client for [Hotkey](https://docs.hotkey.so/). Add it to a 
 
 | Package | Description |
 | :--- | :--- |
-| `Klyroo.Hotkey` | Server-side .NET 10 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only; built from source until published to NuGet. |
+| `Klyroo.Hotkey` | Server-side .NET 11 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only; built from source until published to NuGet. |
 
 ## Build and install
 
@@ -88,7 +88,7 @@ The client retries safe reads and supported idempotent writes a maximum of twice
 
 ## Compatibility
 
-- .NET 10 SDK (`net10.0`).
+- .NET 11 SDK (`net11.0`).
 - Server-side .NET library with no UI dependency (`Microsoft.Extensions.Http` only).
 - Blazor Web (Static SSR, Interactive Server, WebAssembly, Auto) and .NET MAUI apps (Blazor Hybrid and Native) connect through your authenticated backend API so API keys and webhook secrets never reach the client.
 

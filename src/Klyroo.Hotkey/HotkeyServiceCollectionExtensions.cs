@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Klyroo.Hotkey;
@@ -14,6 +15,7 @@ public static class HotkeyServiceCollectionExtensions
             {
                 AllowAutoRedirect = false,
                 UseCookies = false,
+                AutomaticDecompression = DecompressionMethods.All,
                 PooledConnectionLifetime = TimeSpan.FromMinutes(2),
                 ConnectTimeout = TimeSpan.FromSeconds(10),
                 MaxResponseHeadersLength = 32

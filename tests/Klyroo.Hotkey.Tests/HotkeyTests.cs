@@ -27,6 +27,28 @@ public sealed class HotkeyTests
     }
 
     [Fact]
+    public void HostRegistrationConfiguresHardenedSocketsHandlerWithAllDecompression()
+    {
+        var services = new ServiceCollection();
+        services.AddKlyrooHotkey(_ => "configured-test-key");
+        using var provider = services.BuildServiceProvider();
+
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+        using var handler = factory.CreateHandler("Klyroo.Hotkey");
+        var inner = handler;
+        while (inner is DelegatingHandler delegating && delegating.InnerHandler is not null)
+        {
+            inner = delegating.InnerHandler;
+        }
+
+        var sockets = Assert.IsType<SocketsHttpHandler>(inner);
+        Assert.False(sockets.AllowAutoRedirect);
+        Assert.False(sockets.UseCookies);
+        Assert.Equal(DecompressionMethods.All, sockets.AutomaticDecompression);
+        Assert.True(sockets.AutomaticDecompression.HasFlag(DecompressionMethods.Zstandard));
+    }
+
+    [Fact]
     public async Task ProvisioningRetriesWithIdenticalBodyAndKey()
     {
         var calls = new List<string>();
