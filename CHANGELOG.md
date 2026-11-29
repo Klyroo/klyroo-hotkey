@@ -2,6 +2,12 @@
 
 All notable changes to `Klyroo.Hotkey` are documented in this file.
 
+## [0.1.0-preview.2]
+
+### Changed
+
+- Verified NuGet package icon (`hotkey.png`) and `.NET 10` + `.NET 11` multi-targeting (`net10.0;net11.0`).
+
 ## [0.1.0-preview.1]
 
 ### Added
