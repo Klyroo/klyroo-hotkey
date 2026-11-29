@@ -45,7 +45,9 @@ public sealed class HotkeyTests
         Assert.False(sockets.AllowAutoRedirect);
         Assert.False(sockets.UseCookies);
         Assert.Equal(DecompressionMethods.All, sockets.AutomaticDecompression);
+#if NET11_0_OR_GREATER
         Assert.True(sockets.AutomaticDecompression.HasFlag(DecompressionMethods.Zstandard));
+#endif
     }
 
     [Fact]
