@@ -1,8 +1,42 @@
 # Klyroo.Hotkey
 
-A server-side .NET 11 client for [Hotkey](https://docs.hotkey.so/). Add it to a .NET backend to keep one cloud browser per user, request a human handoff and handle the events that follow.
+A server-side .NET 10 and .NET 11 client for [Hotkey](https://docs.hotkey.so/). Add it to a .NET backend to keep one cloud browser per user, request a human handoff and handle the events that follow.
+
+[![CI](https://github.com/klyroo/klyroo-hotkey/actions/workflows/ci.yml/badge.svg)](https://github.com/klyroo/klyroo-hotkey/actions/workflows/ci.yml)
+[![NuGet](https://img.shields.io/nuget/vpre/Klyroo.Hotkey.svg)](https://www.nuget.org/packages/Klyroo.Hotkey)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/klyroo/klyroo-hotkey/blob/main/LICENSE) [![Docs](https://img.shields.io/badge/docs-hotkey.klyroo.xyz-c85b37)](https://hotkey.klyroo.xyz/) [![Good first issues](https://img.shields.io/github/issues/Klyroo/klyroo-hotkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/Klyroo/klyroo-hotkey/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+
+[![The Klyroo.Hotkey playground: a provisioned browser profile with a waiting human handoff and its expiring link, the knobs on the left and the C# code on the right](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/.github/assets/playground-light.png)](https://klyroo.xyz/playground/hotkey/)
+
+**[Documentation](https://hotkey.klyroo.xyz/)** · **[Open the playground](https://klyroo.xyz/playground/hotkey/)** · [Getting started](docs/getting-started.md) · [Guides](docs/guides.md) · [Contributing](CONTRIBUTING.md)
 
 ![Klyroo.Hotkey emblem](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/assets/hotkey.png)
+
+## Why Klyroo.Hotkey
+
+The Hotkey HTTP API is small, but calling it from a backend means getting retries, idempotency, webhook signatures and credential handling right on every call, and `HotkeyClient` and `HotkeyWebhook` take care of that part:
+
+- **Provisioning survives retries and races.** `GetOrCreateBrowserAsync` keys a browser to your user ID (`ExternalId`), and on a `409 browser_exists` it fetches the existing browser and checks that its `ExternalId` matches before returning it, so two concurrent sign-ups get one browser and a conflict never links the wrong user.
+- **Retries cannot apply a write twice.** Each request body is serialized once, and creates and updates carry an `Idempotency-Key` (yours, or one generated for the call), so a retried request replays the same bytes. Reads and those writes are retried at most twice on connection errors and on `429`, `500`, `502`, `503` and `504` answers; `Retry-After` delays up to 30 seconds are honored, and a longer delay is returned in `HotkeyException.RetryAfter` for your job queue to reschedule.
+- **Webhooks are checked before they are parsed.** `HotkeyWebhook.VerifyAndRead` computes HMAC-SHA256 over the raw bytes, compares it in constant time and rejects timestamps more than five minutes away, so a forged, altered or replayed delivery returns `null` and never reaches your JSON binder.
+- **Inputs are validated before they become a URL or a header.** Resource IDs may only contain ASCII letters, digits, `_` and `-`, API keys and idempotency keys with whitespace or control characters are refused, and ask and webhook URLs are checked for scheme and embedded credentials, so a value that came from a user cannot rewrite the request path or add a header.
+- **Secrets stay out of your logs.** `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` are classes rather than records, so their generated `ToString()` does not print the handoff link, the embed token or the key and endpoint secrets.
+- **It publishes with NativeAOT.** Every contract goes through a source-generated `System.Text.Json` context, and CI builds the package with the AOT and trimming analyzers, so a worker or minimal API that uses it can be published with `PublishAot`.
+
+The [playground](https://klyroo.xyz/playground/hotkey/) runs the real `HotkeyClient` and `HotkeyWebhook.VerifyAndRead` in your browser against an in-memory HTTP handler: provision a browser (with a simulated `409` conflict), create, renew or cancel a handoff, mint a live-view embed or a scoped key, and send tampered, stale or replayed webhook deliveries, while a wire trace lists each request and the C# beside it follows the knobs.
+
+## What you can build
+
+| You want | Start with |
+| :--- | :--- |
+| One persistent cloud browser per user, created once even under concurrent requests | [Provision and reuse one browser per user](docs/guides.md#provision-and-reuse-one-browser-per-user) |
+| A sign-in, MFA or approval step that the user completes in their own browser session | [Request a human handoff, renew links and manage sign-ins](docs/guides.md#request-a-human-handoff-renew-links-and-manage-sign-ins) |
+| A webhook endpoint that resumes a workflow exactly once per event | [Verify and deduplicate signed webhook deliveries](docs/guides.md#verify-and-deduplicate-signed-webhook-deliveries) |
+| A read-only or interactive live view of the user's browser inside your web app | [Configure origins and embed a live view](docs/guides.md#configure-origins-and-embed-a-live-view) |
+| A job that copies the PDFs and exports a browser downloaded into your own storage | [Stream browser downloads and usage exports](docs/guides.md#stream-browser-downloads-and-usage-exports) |
+| A per-user worker that cannot reach any other user's browser | [Issue and revoke browser-scoped agent keys](docs/guides.md#issue-and-revoke-browser-scoped-agent-keys) |
+| A Blazor or .NET MAUI page that shows the handoff link without holding the API key | [Call the endpoint from a Blazor or .NET MAUI client](docs/getting-started.md#5-call-the-endpoint-from-a-blazor-or-net-maui-client) |
+| Unit tests of your handoff and webhook flow with no network calls | [Test workflows without network calls](docs/guides.md#test-workflows-without-network-calls) |
 
 ## Features
 
@@ -15,15 +49,21 @@ A server-side .NET 11 client for [Hotkey](https://docs.hotkey.so/). Add it to a 
 
 | Package | Description |
 | :--- | :--- |
-| `Klyroo.Hotkey` | Server-side .NET 11 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only; built from source until published to NuGet. |
+| `Klyroo.Hotkey` | Server-side .NET 10 and .NET 11 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only. |
 
 ## Build and install
 
-From this repository, build the independently versioned NuGet package and add it to your server project from the local feed:
+Add the package to your server project from NuGet. It is a prerelease, so the command needs `--prerelease`:
+
+```bash
+dotnet add package Klyroo.Hotkey --prerelease
+```
+
+To try a change of this repository in your app, build the package to a local folder and restore from it:
 
 ```bash
 dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
-dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.1 --no-restore
+dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.2 --no-restore
 dotnet restore /path/to/Server.csproj --source "$PWD/artifacts" --source https://api.nuget.org/v3/index.json
 ```
 
@@ -88,7 +128,7 @@ The client retries safe reads and supported idempotent writes a maximum of twice
 
 ## Compatibility
 
-- .NET 11 SDK (`net11.0`).
+- .NET 10 and .NET 11: the package targets `net10.0` and `net11.0`, and building this repository needs the .NET 11 SDK (`global.json`).
 - Server-side .NET library with no UI dependency (`Microsoft.Extensions.Http` only).
 - Blazor Web (Static SSR, Interactive Server, WebAssembly, Auto) and .NET MAUI apps (Blazor Hybrid and Native) connect through your authenticated backend API so API keys and webhook secrets never reach the client.
 
@@ -104,10 +144,25 @@ Klyroo is a family of independent .NET libraries that compose. Each one has its 
 | [Klyroo.Form](https://github.com/klyroo/klyroo-form) | Schema-driven forms, validation and wizards |
 | [Klyroo.Dashboard](https://github.com/klyroo/klyroo-dashboard) | Dashboard controller, filters and Blazor blocks: stats, gauges, charts, tables and feeds |
 | [Klyroo.Display](https://github.com/klyroo/klyroo-display) | Code highlighting, secret and file list components, media player controls and file preview |
-| [Klyroo.Spreadsheet](https://github.com/klyroo/klyroo-spreadsheet) | Import wizard for CSV, TSV and pasted data, with column and value mapping |
+| [Klyroo.Spreadsheet](https://github.com/klyroo/klyroo-spreadsheet) | Import wizard for CSV, TSV, Excel and pasted data, with column and value mapping |
 | [Klyroo.Agent](https://github.com/klyroo/klyroo-agent) | Bridge that lets AI agents read and act on Klyroo forms, dashboards and imports |
 | **[Klyroo.Hotkey](https://github.com/klyroo/klyroo-hotkey)** | Server-side .NET client for Hotkey cloud browsers, human handoffs and signed webhooks |
 | [Klyroo.Stack](https://github.com/klyroo/klyroo-stack) | Meta-package, MCP documentation server and `dotnet new` templates |
+
+## Contributing
+
+Klyroo.Hotkey is built in the open, and a contribution of any size helps, from a typo in a guide to a missing API operation. A few places to start:
+
+- **Pick a [good first issue](https://github.com/Klyroo/klyroo-hotkey/issues?q=is%3Aopen+label%3A%22good+first+issue%22).** Each one names the files to touch and how to check the result, and you can ask questions on the issue itself.
+- **Pin down a documented rule with a test.** The guides and the FAQ promise argument checks that no test in `tests/Klyroo.Hotkey.Tests` exercises yet: `CreateAskAsync` (one tab or one URL, a timeout from 1 to 1440 minutes) and the HTTPS-only webhook URLs of `CreateWebhookEndpointAsync`. A test that fails if one of them breaks is a complete pull request.
+- **Improve the documentation.** Every page of [hotkey.klyroo.xyz](https://hotkey.klyroo.xyz/) has an "Edit this page" link to its Markdown file in `docs/`, and most public members of `HotkeyClient` still have no XML documentation, so IntelliSense shows nothing for them.
+- **Report what surprised you.** A bug report with a minimal reproduction, or a question in [Discussions](https://github.com/Klyroo/klyroo-hotkey/discussions), shows us where the library or its docs fall short.
+
+[CONTRIBUTING.md](https://github.com/klyroo/klyroo-hotkey/blob/main/CONTRIBUTING.md) walks you from a fresh clone to an open pull request, with a map of the code. Please follow the [code of conduct](https://github.com/klyroo/klyroo-hotkey/blob/main/CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](https://github.com/klyroo/klyroo-hotkey/blob/main/SECURITY.md).
+
+The [contributor graph](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors) lists everyone who has helped build Klyroo.Hotkey.
+
+[![Contributors to Klyroo.Hotkey](https://contrib.rocks/image?repo=Klyroo/klyroo-hotkey)](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors)
 
 ## License
 

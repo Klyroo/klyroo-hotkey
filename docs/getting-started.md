@@ -1,21 +1,27 @@
 # Getting started
 
-Install `Klyroo.Hotkey` in your .NET 11 backend, register the typed HTTP client, provision one persistent cloud browser per user, request a human handoff, verify the signed webhook that resumes your workflow, and connect a Blazor or .NET MAUI client safely.
+Install `Klyroo.Hotkey` in your .NET 10 or .NET 11 backend, register the typed HTTP client, provision one persistent cloud browser per user, request a human handoff, verify the signed webhook that resumes your workflow, and connect a Blazor or .NET MAUI client safely.
 
 ## Prerequisites
 
-- The **.NET 11 SDK** and a server-side host (`net11.0` ASP.NET Core minimal API, Blazor Web App server project, or background worker).
-- A **Hotkey** workspace API key and a webhook endpoint secret stored in server-side secret configuration (user secrets, environment variables, or a secret manager — never shipped to a browser or mobile binary).
+- The **.NET 10 or .NET 11 SDK** and a server-side host (`net10.0` or `net11.0` ASP.NET Core minimal API, Blazor Web App server project, or background worker).
+- A **Hotkey** workspace API key and a webhook endpoint secret stored in server-side secret configuration (user secrets, environment variables, or a secret manager; never shipped to a browser or mobile binary).
 
 ## 1. Build and install the package
 
-`Klyroo.Hotkey` is packaged independently from this repository. Pack it to a local folder and add it to your server project:
+`Klyroo.Hotkey` is published on NuGet as a prerelease. Add it to your server project:
+
+```bash
+dotnet add package Klyroo.Hotkey --prerelease
+```
+
+To build it from source instead, pack it to a local folder and restore from there:
 
 ```bash
 git clone https://github.com/Klyroo/klyroo-hotkey.git
 cd klyroo-hotkey
 dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
-dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.1 --no-restore
+dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.2 --no-restore
 dotnet restore /path/to/Server.csproj --source "$PWD/artifacts" --source https://api.nuget.org/v3/index.json
 ```
 

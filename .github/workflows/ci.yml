@@ -22,6 +22,8 @@ jobs:
           dotnet-version: |
             10.0.x
             11.0.x
+      - name: Check formatting
+        run: dotnet format Klyroo.Hotkey.slnx --verify-no-changes
       - name: Build
         run: dotnet build Klyroo.Hotkey.slnx -c Release --nologo
       - name: Test

@@ -2,6 +2,8 @@
 
 All notable changes to `Klyroo.Hotkey` are documented in this file.
 
+## [Unreleased]
+
 ## [0.1.0-preview.2]
 
 ### Changed

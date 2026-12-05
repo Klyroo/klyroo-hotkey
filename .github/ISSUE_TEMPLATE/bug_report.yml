@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Klyroo.Hotkey does not work as documented.
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Security problems go through [SECURITY.md](../blob/main/SECURITY.md), not here. Never paste an API key, a webhook secret, a handoff link or an embed token: replace them with placeholders.
+  - type: input
+    id: version
+    attributes:
+      label: Package and version
+      placeholder: Klyroo.Hotkey 0.1.0-preview.2
+    validations:
+      required: true
+  - type: dropdown
+    id: host
+    attributes:
+      label: Hosting environment
+      description: Where HotkeyClient or HotkeyWebhook runs.
+      multiple: true
+      options:
+        - ASP.NET Core minimal API or controllers
+        - Server project of a Blazor Web App
+        - Worker service, queue consumer or console app
+        - Published with NativeAOT or trimming
+        - Other (say which below)
+    validations:
+      required: true
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Target framework
+      multiple: true
+      options:
+        - net10.0
+        - net11.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the HotkeyException Code, StatusCode and RequestId if a call failed.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest code that shows the problem, ideally with a stub HttpMessageHandler instead of real Hotkey calls.
+      render: csharp
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: .NET SDK (`dotnet --version`), OS, and whether you register the client with AddKlyrooHotkey or construct it yourself.
