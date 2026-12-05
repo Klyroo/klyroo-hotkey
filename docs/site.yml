@@ -7,7 +7,9 @@ headline: |
   Human handoffs.
 lead: >-
   Manage persistent Hotkey browsers from a .NET backend. Give the right person an expiring link to complete a step, then resume when a signed event arrives.
-install: dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
+install: dotnet add package Klyroo.Hotkey --prerelease
+packages:
+  - Klyroo.Hotkey
 demo:
   board: hotkey
 nav:
