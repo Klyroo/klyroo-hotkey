@@ -79,6 +79,7 @@ flowchart LR
 dotnet build Klyroo.Hotkey.slnx -c Release
 dotnet test Klyroo.Hotkey.slnx -c Release --no-build
 dotnet format Klyroo.Hotkey.slnx --include src/ tests/   # fix formatting of the files you touched
+dotnet format Klyroo.Hotkey.slnx --verify-no-changes   # the formatting check CI runs
 dotnet build src/Klyroo.Hotkey/Klyroo.Hotkey.csproj -c Release -p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true   # the AOT and trimming check CI runs
 dotnet pack Klyroo.Hotkey.slnx -c Release --no-build -o ./artifacts/nupkgs   # the package CI builds
 ```
@@ -133,8 +134,8 @@ The build of the site stops on a link, an anchor or a file that leads nowhere, s
 - **Tests.** A bug fix comes with a test that fails without it; a feature comes with tests of its public behavior. Never delete or disable a test to make a build pass: fix the cause, or explain in the pull request why the test was wrong.
 - **Public API.** A new public type or member has XML documentation and a row in `docs/api-reference.md`. A change to a public API is called out in the pull request; a breaking one needs a `BREAKING CHANGE:` footer and an entry in `CHANGELOG.md`.
 - **Documentation.** Update `README.md` and `docs/` when behavior or usage changes. Examples must compile against the real API: never document an API that does not exist.
-- **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change (add that heading above the latest version if it is not there yet).
-- **CI is green**: build, tests, the NativeAOT and trimming analyzers, packaging and the check of the NuGet metadata (`.github/workflows/ci.yml`).
+- **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change.
+- **CI is green**: formatting (`dotnet format --verify-no-changes`), build, tests, the NativeAOT and trimming analyzers, packaging and the check of the NuGet metadata (`.github/workflows/ci.yml`).
 
 ## Review
 
