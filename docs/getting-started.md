@@ -5,7 +5,7 @@ Install `Klyroo.Hotkey` in your .NET 10 or .NET 11 backend, register the typed H
 ## Prerequisites
 
 - The **.NET 10 or .NET 11 SDK** and a server-side host (`net10.0` or `net11.0` ASP.NET Core minimal API, Blazor Web App server project, or background worker).
-- A **Hotkey** workspace API key and a webhook endpoint secret stored in server-side secret configuration (user secrets, environment variables, or a secret manager — never shipped to a browser or mobile binary).
+- A **Hotkey** workspace API key and a webhook endpoint secret stored in server-side secret configuration (user secrets, environment variables, or a secret manager; never shipped to a browser or mobile binary).
 
 ## 1. Build and install the package
 

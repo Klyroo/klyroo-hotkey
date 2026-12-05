@@ -160,7 +160,7 @@ Klyroo.Hotkey is built in the open, and a contribution of any size helps, from a
 
 [CONTRIBUTING.md](https://github.com/klyroo/klyroo-hotkey/blob/main/CONTRIBUTING.md) walks you from a fresh clone to an open pull request, with a map of the code. Please follow the [code of conduct](https://github.com/klyroo/klyroo-hotkey/blob/main/CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](https://github.com/klyroo/klyroo-hotkey/blob/main/SECURITY.md).
 
-The [contributor graph](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors) lists everyone who has helped build Klyroo.Hotkey, and new names appear below once a first pull request is merged:
+The [contributor graph](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors) lists everyone who has helped build Klyroo.Hotkey.
 
 [![Contributors to Klyroo.Hotkey](https://contrib.rocks/image?repo=Klyroo/klyroo-hotkey)](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors)
 

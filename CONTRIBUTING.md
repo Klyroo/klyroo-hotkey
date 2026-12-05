@@ -13,9 +13,9 @@ You do not need to write C# to make a difference here, and none of these needs p
 | Document the public API | `src/Klyroo.Hotkey` | The project suppresses the missing-XML-documentation warning (`CS1591`), and most public members of `HotkeyClient` and the contract records have no `<summary>`. Documenting one file is a complete pull request. |
 | Improve the docs | `README.md` and `docs/` | Every page of [hotkey.klyroo.xyz](https://hotkey.klyroo.xyz/) links to its source with "Edit this page". A clearer sentence, a missing step or a fixed example all count. |
 | Cover more of the Hotkey API | `src/Klyroo.Hotkey/HotkeyClient.cs` and `Contracts.cs` | Compare the client with the [Hotkey HTTP API](https://docs.hotkey.so/api); an endpoint or a field the client does not expose is a good issue to open, then fix. |
-| Help someone else | [Discussions](https://github.com/Klyroo/klyroo-hotkey/discussions) and open issues | Reproducing a reported bug, or answering a question you know the answer to, saves a maintainer an hour. |
+| Help someone else | [Discussions](https://github.com/Klyroo/klyroo-hotkey/discussions) and open issues | Reproducing a reported bug, or answering a question you know the answer to, saves a maintainer time. |
 
-For anything larger than a bug fix (a new operation, a new parameter, a change of behavior), open an issue or a discussion first so the design is agreed before you write code. That conversation is short, and it avoids a pull request that cannot be merged as written.
+For anything larger than a bug fix (a new operation, a new parameter, a change of behavior), open an issue or a discussion first so the design is agreed before you write code. That conversation avoids a pull request that cannot be merged as written.
 
 ## Your first pull request
 
@@ -100,7 +100,7 @@ A few rules keep the README and the site in agreement:
 - The site does not render raw HTML, so write plain Markdown.
 - The home page reads the `Features` list, the `Packages` table and the `Klyroo ecosystem` table of the README: keep their headings and their shape.
 - A line made only of linked images (the badges, the screenshot, the contributors) is shown on GitHub and left out of the site, which has its own header and demonstration.
-- Images in the README use absolute `https://raw.githubusercontent.com/...` addresses: the site does not serve files from the repository.
+- Images use absolute `https://` addresses, and an image stored in the repository is linked through `https://raw.githubusercontent.com/...`: the site does not serve files from the repository.
 
 Preview it from the folder that holds this repository and the other Klyroo repositories (the clone loop above):
 
@@ -154,6 +154,6 @@ Klyroo.Hotkey follows [Semantic Versioning](https://semver.org/). While the vers
 
 ## Recognition
 
-Every contributor appears in the contributors section of the README and in the [contributor graph](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors) of the repository once their first pull request is merged.
+Once your first pull request is merged, your name appears in the [contributor graph](https://github.com/Klyroo/klyroo-hotkey/graphs/contributors) of the repository, and in the contributors image of the README the next time contrib.rocks refreshes it.
 
 By contributing you agree that your contribution is licensed under the [MIT License](./LICENSE) and that you follow the [Code of Conduct](./CODE_OF_CONDUCT.md).
