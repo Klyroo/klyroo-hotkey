@@ -13,8 +13,20 @@ public sealed class HotkeyException : HttpRequestException
         ExistingBrowserId = existingBrowserId;
     }
 
+    /// <summary>
+    /// Gets the machine-readable Hotkey error code, when available.
+    /// </summary>
     public string? Code { get; }
+    /// <summary>
+    /// Gets the Hotkey request identifier, when available.
+    /// </summary>
     public string? RequestId { get; }
+    /// <summary>
+    /// Gets the requested delay before retrying, when available.
+    /// </summary>
     public TimeSpan? RetryAfter { get; }
+    /// <summary>
+    /// Gets the ID of the existing browser when a browser_exists conflict occurs.
+    /// </summary>
     public string? ExistingBrowserId { get; }
 }
