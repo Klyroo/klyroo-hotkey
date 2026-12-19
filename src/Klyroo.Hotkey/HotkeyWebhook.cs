@@ -7,7 +7,15 @@ namespace Klyroo.Hotkey;
 
 public static class HotkeyWebhook
 {
-    /// <summary>Authenticates the raw body before parsing. Use the verified event ID to deduplicate deliveries.</summary>
+    /// <summary>
+    /// Verifies the webhook signature and reads the event if verification succeeds.
+    /// Use the verified event ID to deduplicate deliveries.
+    /// </summary>
+    /// <param name="rawBody">The original bytes of the webhook request body.</param>
+    /// <param name="signature">The value of the Hotkey-Signature request header.</param>
+    /// <param name="secret">The secret key used to verify the webhook signature.</param>
+    /// <param name="now">The time used to validate the signature timestamp. Defaults to the current UTC time if null.</param>
+    /// <returns>The verified event, or null if verification or parsing fails.</returns>
     public static HotkeyEvent? VerifyAndRead(ReadOnlySpan<byte> rawBody, string? signature, string secret, DateTimeOffset? now = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(secret);
