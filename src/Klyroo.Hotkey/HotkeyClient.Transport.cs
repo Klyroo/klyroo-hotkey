@@ -15,6 +15,11 @@ public sealed partial class HotkeyClient
     private readonly AuthenticationHeaderValue _authorization;
     private long _maxResponseBytes = 16 * 1024 * 1024;
 
+    /// <summary>Creates a client that sends its requests through <paramref name="http"/>.</summary>
+    /// <param name="http">The HTTP client to send requests with. The caller owns it: <see cref="HotkeyClient"/> does not dispose it. Use <see cref="HotkeyServiceCollectionExtensions.AddKlyrooHotkey"/> to get one configured for Hotkey.</param>
+    /// <param name="apiKey">The workspace or browser-scoped API key, sent as <c>Authorization: Bearer</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="http"/> or <paramref name="apiKey"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="apiKey"/> is blank or contains a character that is not printable ASCII.</exception>
     public HotkeyClient(HttpClient http, string apiKey)
     {
         ArgumentNullException.ThrowIfNull(http);
@@ -23,6 +28,15 @@ public sealed partial class HotkeyClient
         _authorization = new AuthenticationHeaderValue("Bearer", apiKey);
     }
 
+    /// <summary>Gets or sets the largest successful JSON response body the client reads, in bytes. The default is 16 MiB.</summary>
+    /// <value>A positive number of bytes, counted after decompression.</value>
+    /// <remarks>
+    /// A response whose <c>Content-Length</c> is larger is rejected before it is read; a body without a length is counted as it is read.
+    /// Either way the call throws <see cref="InvalidDataException"/>. Error bodies have their own 64 KiB limit, and
+    /// <see cref="CopyDownloadToAsync"/> and <see cref="CopyUsageCsvToAsync"/> stream into your destination without this limit.
+    /// Set it before you share the client between threads.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is zero or negative.</exception>
     public long MaxResponseBytes
     {
         get => _maxResponseBytes;

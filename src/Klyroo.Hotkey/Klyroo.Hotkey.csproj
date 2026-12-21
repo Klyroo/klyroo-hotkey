@@ -4,7 +4,6 @@
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <Description>Server-side .NET 10 / .NET 11 client for Hotkey cloud browser management, human handoffs, and HMAC-SHA256 webhooks.</Description>
     <PackageTags>klyroo;hotkey;browser;webhooks;nativeaot;net10;net11</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
