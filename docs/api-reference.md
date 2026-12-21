@@ -18,6 +18,10 @@ Server-side client for the Hotkey HTTP API (`https://console.hotkey.so/v1/`). Th
 | :--- | :--- |
 | `HotkeyClient(HttpClient http, string apiKey)` | Creates a client using `http` and authenticates requests with `Bearer <apiKey>`. |
 
+| Property | Type | Description |
+| :--- | :--- | :--- |
+| `MaxResponseBytes` (get/set) | `long` | Largest JSON response body the client reads, in bytes, after decompression. Default 16 MiB (16,777,216). A larger body throws `InvalidDataException`. Does not apply to `CopyDownloadToAsync` and `CopyUsageCsvToAsync`. Setting zero or less throws `ArgumentOutOfRangeException`. |
+
 | Method | Returns | Description |
 | :--- | :--- | :--- |
 | `GetAccountAsync(CancellationToken = default)` | `Task<HotkeyAccount>` | Reads the authenticated Hotkey account and active workspace. |

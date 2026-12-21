@@ -6,10 +6,12 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ### Added
 
+- `HotkeyClient.MaxResponseBytes` (default 16 MiB) limits the size of a successful JSON response. A larger body throws `InvalidDataException`, whether the size comes from `Content-Length` or from counting a chunked or decompressed body. Downloads and CSV exports are not limited.
 - `HotkeyWebhook.VerifyAndRead(ReadOnlySpan<byte>, string?, IReadOnlyList<string> secrets, DateTimeOffset?)` accepts a delivery signed with any of several secrets, so a receiver can accept the old and the new secret while it rotates them.
 
 ### Changed
 
+- A successful JSON response larger than 16 MiB now throws `InvalidDataException` instead of being read whole. Raise `HotkeyClient.MaxResponseBytes` if you expect larger pages.
 - `HotkeyWebhook.VerifyAndRead` accepts a `Hotkey-Signature` header with up to eight `v1` signatures and succeeds if any of them matches. It used to accept exactly one. A header with more than eight, or with any malformed entry, is still rejected.
 
 ### Fixed

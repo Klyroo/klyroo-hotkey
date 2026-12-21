@@ -194,6 +194,70 @@ public sealed class HotkeySecurityTests
         Assert.ThrowsAny<ArgumentException>(() => HotkeyWebhook.VerifyAndRead(body, "t=1", ["whsec_test", " "]));
     }
 
+    [Fact]
+    public async Task JsonResponseIsRejectedFromItsContentLengthBeforeReading()
+    {
+        using var http = new HttpClient(new StubHandler((_, _) =>
+        {
+            var content = new StreamContent(new UnreadableStream());
+            content.Headers.ContentLength = 17 * 1024 * 1024;
+            content.Headers.ContentType = new("application/json");
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }));
+        var client = new HotkeyClient(http, "valid-key");
+
+        Assert.Equal(16 * 1024 * 1024, client.MaxResponseBytes);
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetBrowserAsync("brw_1", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task JsonResponseWithoutContentLengthIsCutOffAtMaxResponseBytes()
+    {
+        var json = Encoding.UTF8.GetBytes($$"""{"id":"brw_1","name":"{{new string('a', 4096)}}"}""");
+        using var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new UnseekableStream(json))
+        })));
+        var client = new HotkeyClient(http, "valid-key") { MaxResponseBytes = 1024 };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => client.GetBrowserAsync("brw_1", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task JsonResponseUpToMaxResponseBytesIsRead()
+    {
+        var json = Encoding.UTF8.GetBytes("""{"id":"brw_1","name":"Ada"}""");
+        using var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new UnseekableStream(json))
+        })));
+        var client = new HotkeyClient(http, "valid-key") { MaxResponseBytes = json.Length };
+
+        var browser = await client.GetBrowserAsync("brw_1", TestContext.Current.CancellationToken);
+
+        Assert.Equal("Ada", browser.Name);
+        Assert.Throws<ArgumentOutOfRangeException>(() => client.MaxResponseBytes = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => client.MaxResponseBytes = -1);
+    }
+
+    [Fact]
+    public async Task DownloadsAreNotLimitedByMaxResponseBytes()
+    {
+        var file = new byte[64 * 1024];
+        for (var i = 0; i < file.Length; i++)
+            file[i] = (byte)i;
+        using var http = new HttpClient(new StubHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new UnseekableStream(file))
+        })));
+        var client = new HotkeyClient(http, "valid-key") { MaxResponseBytes = 1024 };
+        using var destination = new MemoryStream();
+
+        await client.CopyDownloadToAsync("dl_1", destination, TestContext.Current.CancellationToken);
+
+        Assert.Equal(file, destination.ToArray());
+    }
+
     private static string Sign(long timestamp, ReadOnlySpan<byte> body, string secret)
     {
         var prefix = Encoding.ASCII.GetBytes($"{timestamp}.");
@@ -202,6 +266,19 @@ public sealed class HotkeySecurityTests
         body.CopyTo(message.AsSpan(prefix.Length));
         var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), message);
         return $"t={timestamp},v1={Convert.ToHexStringLower(hash)}";
+    }
+
+    private sealed class UnseekableStream(byte[] data) : MemoryStream(data)
+    {
+        public override bool CanSeek => false;
+    }
+
+    private sealed class UnreadableStream : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("Must not read");
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("Must not read");
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => throw new InvalidOperationException("Must not read");
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Must not read");
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) : HttpMessageHandler
