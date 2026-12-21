@@ -13,6 +13,8 @@ public sealed class HotkeySecurityTests
     [InlineData("key\r\nX-Injected: evil")]
     [InlineData("key\nX-Injected: evil")]
     [InlineData("key\0null")]
+    [InlineData("hk_t\u00ebst")]
+    [InlineData("hk_\u2028key")]
     public void ClientConstructorRejectsControlCharactersAndBlankApiKeys(string badKey)
     {
         using var http = new HttpClient();
@@ -23,6 +25,7 @@ public sealed class HotkeySecurityTests
     [InlineData("idem\r\nX-Evil: 1")]
     [InlineData("idem\nX-Evil: 1")]
     [InlineData("idem\0bad")]
+    [InlineData("id\u00e9m")]
     public async Task MutatingRequestsRejectHeaderInjectionInIdempotencyKey(string badKey)
     {
         using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));

@@ -209,8 +209,9 @@ public sealed partial class HotkeyClient
         ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
         foreach (var c in value)
         {
-            if (c < 0x21 || c == 0x7f)
-                throw new ArgumentException("Header token must not contain whitespace or control characters.", paramName);
+            // HTTP sends header values as ASCII: anything else would fail only when the request is sent.
+            if (c is < '!' or > '~')
+                throw new ArgumentException("Header token must be printable ASCII, without whitespace or control characters.", paramName);
         }
     }
 }

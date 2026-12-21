@@ -4,6 +4,10 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `HotkeyClient` rejects an API key or idempotency key that is not printable ASCII (an accented letter, a Unicode line separator) with an `ArgumentException` when it is given, instead of an `HttpRequestException` when the request is sent.
+
 ## [0.1.0-preview.2]
 
 ### Changed

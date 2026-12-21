@@ -67,7 +67,7 @@ Because verification hashes the exact transmitted bytes, parsing and re-serializ
 
 ## Transport hardening and credential hygiene
 
-- **Header injection protection:** Both `apiKey` and caller-supplied `idempotencyKey` are validated to reject whitespace and ASCII control characters (`\r`, `\n`, `< 0x21`, `0x7f`).
+- **Header injection protection:** Both `apiKey` and caller-supplied `idempotencyKey` are validated to reject whitespace, ASCII control characters (`\r`, `\n`, `< 0x21`, `0x7f`) and any character outside ASCII.
 - **Resource ID validation:** Every resource identifier (`browserId`, `askId`, `embedId`, `downloadId`, `keyId`, `endpointId`, `signInId`) is validated to contain only ASCII letters, digits, `_` and `-` before building request paths, eliminating path traversal or query smuggling.
 - **Bounded error responses:** Error bodies are read with a 64 KiB cap (`MaxErrorBodyBytes`) so a misbehaving proxy returning a large HTML page cannot exhaust backend memory.
 - **No redirects or cookies:** `AddKlyrooHotkey` configures `SocketsHttpHandler` with `AllowAutoRedirect = false` (preventing bearer token leakage to a redirect target), `UseCookies = false`, `PooledConnectionLifetime = 2 minutes` (safe DNS rotation), `ConnectTimeout = 10 seconds` and `MaxResponseHeadersLength = 32` KiB.
