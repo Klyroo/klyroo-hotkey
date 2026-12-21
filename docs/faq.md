@@ -10,7 +10,7 @@ Check these four causes in order:
 
 1. **Parsed and re-serialized JSON.** `VerifyAndRead` must receive the exact raw HTTP request bytes before any model binder or JSON parser reads the body.
 2. **Wrong secret.** The Hotkey API key and the webhook endpoint secret are separate credentials. Pass the endpoint's webhook signing secret.
-3. **Missing or wrong header.** Read the `Hotkey-Signature` header (`t=<unix>,v1=<hex>`).
+3. **Missing or wrong header.** Read the `Hotkey-Signature` header (`t=<unix>,v1=<hex>`, with up to eight `v1` entries).
 4. **Clock skew or old delivery.** Timestamps older or newer than 5 minutes (±300 seconds) are rejected.
 
 **`CreateBrowserAsync` throws `HotkeyException` with HTTP 409 (`browser_exists`)**

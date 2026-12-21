@@ -58,9 +58,9 @@ Keeping the workspace key out of worker processes limits blast radius if a singl
 
 `HotkeyWebhook.VerifyAndRead` authenticates the raw HTTP body **before** deserializing JSON:
 
-1. **Header validation:** Parses `Hotkey-Signature` strictly as `t=<unix_seconds>,v1=<64_hex_chars>` (rejecting extra suffixes, malformed hex, or overlong timestamps).
+1. **Header validation:** Parses `Hotkey-Signature` strictly as `t=<unix_seconds>` followed by one to eight `,v1=<64_hex_chars>` entries (rejecting any other entry, malformed hex, overlong timestamps, or a ninth signature).
 2. **Replay window:** Rejects timestamps outside **±300 seconds (5 minutes)** around `now ?? DateTimeOffset.UtcNow`.
-3. **Constant-time HMAC-SHA256:** Hashes `"<timestamp>." + rawBody` using stack-allocated buffers for the timestamp prefix and standard-length secrets, zeroes secret bytes in a `finally` block (`CryptographicOperations.ZeroMemory`), and compares against `v1` with `CryptographicOperations.FixedTimeEquals`.
+3. **Constant-time HMAC-SHA256:** Hashes `"<timestamp>." + rawBody` using stack-allocated buffers for the timestamp prefix and standard-length secrets, zeroes secret bytes in a `finally` block (`CryptographicOperations.ZeroMemory`), and compares it against every `v1` entry with `CryptographicOperations.FixedTimeEquals`. One match is enough. With several secrets (the `IReadOnlyList<string>` overload), it computes one digest per secret and accepts the delivery if any digest matches any entry.
 4. **Source-generated deserialization:** Deserializes `HotkeyEvent` with `HotkeyJsonContext.Default.HotkeyEvent` only after authentication succeeds, and rejects events missing a non-empty `Id` or `Type`.
 
 Because verification hashes the exact transmitted bytes, parsing and re-serializing JSON before calling `VerifyAndRead` will break the signature.

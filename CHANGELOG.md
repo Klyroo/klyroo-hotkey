@@ -4,6 +4,14 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `HotkeyWebhook.VerifyAndRead(ReadOnlySpan<byte>, string?, IReadOnlyList<string> secrets, DateTimeOffset?)` accepts a delivery signed with any of several secrets, so a receiver can accept the old and the new secret while it rotates them.
+
+### Changed
+
+- `HotkeyWebhook.VerifyAndRead` accepts a `Hotkey-Signature` header with up to eight `v1` signatures and succeeds if any of them matches. It used to accept exactly one. A header with more than eight, or with any malformed entry, is still rejected.
+
 ### Fixed
 
 - `HotkeyClient` rejects an API key or idempotency key that is not printable ASCII (an accented letter, a Unicode line separator) with an `ArgumentException` when it is given, instead of an `HttpRequestException` when the request is sent.

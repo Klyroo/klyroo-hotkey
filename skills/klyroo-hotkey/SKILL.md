@@ -26,6 +26,7 @@ Use `Klyroo.Hotkey` whenever a .NET 11 backend, worker, or ASP.NET Core / Blazor
   - `CopyDownloadToAsync(downloadId, destination)` — streams downloads without buffering in memory.
 - **`HotkeyWebhook.VerifyAndRead(rawBody, signature, secret)`**:
   - Constant-time HMAC-SHA256 verification over `"{timestamp}.{rawBody}"`, ±300 s replay window, stack-allocated key zeroization, source-generated JSON deserialization (`HotkeyJsonContext`).
+  - Accepts the delivery when any `v1` signature of the header matches (at most eight are read). Pass `IReadOnlyList<string> secrets` instead of one secret to accept the old and the new secret during a rotation.
   - Always deduplicate deliveries by the returned `HotkeyEvent.Id`.
 
 ## Security Rules

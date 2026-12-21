@@ -66,7 +66,8 @@ Server-side client for the Hotkey HTTP API (`https://console.hotkey.so/v1/`). Th
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `VerifyAndRead(ReadOnlySpan<byte> rawBody, string? signature, string secret, DateTimeOffset? now = null)` | `HotkeyEvent?` | Verifies the `Hotkey-Signature` header (`HMAC-SHA256` and ±5 minute window) over `rawBody` before deserializing `HotkeyEvent`. Returns `null` on any validation failure. |
+| `VerifyAndRead(ReadOnlySpan<byte> rawBody, string? signature, string secret, DateTimeOffset? now = null)` | `HotkeyEvent?` | Verifies the `Hotkey-Signature` header (`HMAC-SHA256` and ±5 minute window) over `rawBody` before deserializing `HotkeyEvent`. The header may carry up to eight `v1` signatures; one match is enough. Returns `null` on any validation failure. |
+| `VerifyAndRead(ReadOnlySpan<byte> rawBody, string? signature, IReadOnlyList<string> secrets, DateTimeOffset? now = null)` | `HotkeyEvent?` | Same check, accepting a delivery signed with any of `secrets`. Pass the old and the new secret while you rotate it. Throws `ArgumentException` if `secrets` is empty or holds a blank secret. |
 
 #### `HotkeyServiceCollectionExtensions`
 

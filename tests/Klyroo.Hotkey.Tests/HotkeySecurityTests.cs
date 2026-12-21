@@ -125,6 +125,75 @@ public sealed class HotkeySecurityTests
         Assert.Null(HotkeyWebhook.VerifyAndRead(bytes, sig, "whsec_test", now));
     }
 
+    [Fact]
+    public void WebhookAcceptsAHeaderWhenAnyOfItsV1SignaturesMatches()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var ts = now.ToUnixTimeSeconds();
+        var body = """{"id":"evt_rotated","type":"browser.ready"}"""u8;
+        var oldSecretSignature = Sign(ts, body, "whsec_old");
+        var newSecretSignature = Sign(ts, body, "whsec_new");
+        var both = $"{oldSecretSignature},{newSecretSignature[newSecretSignature.IndexOf("v1=", StringComparison.Ordinal)..]}";
+
+        Assert.Equal("evt_rotated", HotkeyWebhook.VerifyAndRead(body, both, "whsec_new", now)?.Id);
+        Assert.Equal("evt_rotated", HotkeyWebhook.VerifyAndRead(body, both, "whsec_old", now)?.Id);
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, both, "whsec_other", now));
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, both + ",v1=0123", "whsec_new", now));
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, both + ",v0=" + new string('0', 64), "whsec_new", now));
+    }
+
+    [Fact]
+    public void WebhookAcceptsADeliverySignedWithAnyOfSeveralSecrets()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var ts = now.ToUnixTimeSeconds();
+        var body = """{"id":"evt_new","type":"browser.ready"}"""u8;
+        var signature = Sign(ts, body, "whsec_new");
+        string[] rotation = ["whsec_old", "whsec_new"];
+
+        Assert.Equal("evt_new", HotkeyWebhook.VerifyAndRead(body, signature, rotation, now)?.Id);
+        Assert.Equal("evt_new", HotkeyWebhook.VerifyAndRead(body, signature, new List<string> { "whsec_new" }, now)?.Id);
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, signature, ["whsec_old", "whsec_older"], now));
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, signature, rotation, now.AddMinutes(6)));
+    }
+
+    [Fact]
+    public void WebhookRejectsAHeaderWhereNoSignatureMatchesAnySecret()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var ts = now.ToUnixTimeSeconds();
+        var body = """{"id":"evt_1","type":"browser.ready"}"""u8;
+        var first = Sign(ts, body, "whsec_a");
+        var second = Sign(ts, body, "whsec_b");
+        var both = $"{first},{second[second.IndexOf("v1=", StringComparison.Ordinal)..]}";
+
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, both, ["whsec_c", "whsec_d"], now));
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, both, "whsec_c", now));
+    }
+
+    [Fact]
+    public void WebhookExaminesAtMostEightSignatures()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
+        var ts = now.ToUnixTimeSeconds();
+        var body = """{"id":"evt_1","type":"browser.ready"}"""u8;
+        var valid = Sign(ts, body, "whsec_test");
+        var validEntry = valid[valid.IndexOf(",v1=", StringComparison.Ordinal)..];
+        var decoy = ",v1=" + new string('0', 64);
+
+        Assert.NotNull(HotkeyWebhook.VerifyAndRead(body, $"t={ts}{string.Concat(Enumerable.Repeat(decoy, 7))}{validEntry}", "whsec_test", now));
+        Assert.Null(HotkeyWebhook.VerifyAndRead(body, $"t={ts}{string.Concat(Enumerable.Repeat(decoy, 8))}{validEntry}", "whsec_test", now));
+    }
+
+    [Fact]
+    public void WebhookRejectsAnEmptyOrBlankSecretList()
+    {
+        var body = """{"id":"evt_1","type":"browser.ready"}"""u8.ToArray();
+        Assert.Throws<ArgumentNullException>(() => HotkeyWebhook.VerifyAndRead(body, "t=1", (IReadOnlyList<string>)null!));
+        Assert.ThrowsAny<ArgumentException>(() => HotkeyWebhook.VerifyAndRead(body, "t=1", Array.Empty<string>()));
+        Assert.ThrowsAny<ArgumentException>(() => HotkeyWebhook.VerifyAndRead(body, "t=1", ["whsec_test", " "]));
+    }
+
     private static string Sign(long timestamp, ReadOnlySpan<byte> body, string secret)
     {
         var prefix = Encoding.ASCII.GetBytes($"{timestamp}.");
