@@ -140,12 +140,21 @@ app.MapPost("/webhooks/hotkey", async (
 ```
 
 `VerifyAndRead` returns `null` if:
-- `Hotkey-Signature` does not match `t=<unix_seconds>,v1=<64_hex_chars>`.
+- `Hotkey-Signature` does not match `t=<unix_seconds>` followed by one to eight `,v1=<64_hex_chars>` entries.
 - The timestamp is more than **300 seconds (5 minutes)** behind or ahead of `now`.
-- The HMAC-SHA256 digest over `"<timestamp>." + rawBody` fails a constant-time comparison (`CryptographicOperations.FixedTimeEquals`).
+- The HMAC-SHA256 digest over `"<timestamp>." + rawBody` matches none of the `v1` signatures in a constant-time comparison (`CryptographicOperations.FixedTimeEquals`).
 - The JSON body is invalid or lacks a non-empty `id` or `type`.
 
 Always return a `2xx` status as soon as `delivery.Id` is durably recorded, and run slow downstream work in a background worker.
+
+To rotate the webhook secret without rejecting deliveries, pass both secrets for the length of the switch, then drop the old one:
+
+```csharp
+string[] secrets = [config["Hotkey:WebhookSecret"]!, config["Hotkey:PreviousWebhookSecret"]!];
+var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secrets);
+```
+
+A delivery is accepted if any of the secrets produced any of the `v1` signatures in the header.
 
 ## Manage webhook endpoints programmatically
 

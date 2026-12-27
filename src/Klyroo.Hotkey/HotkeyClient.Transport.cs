@@ -13,13 +13,38 @@ public sealed partial class HotkeyClient
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _authorization;
+    private long _maxResponseBytes = 16 * 1024 * 1024;
 
+    /// <summary>Creates a client that sends its requests through <paramref name="http"/>.</summary>
+    /// <param name="http">The HTTP client to send requests with. The caller owns it: <see cref="HotkeyClient"/> does not dispose it. Use <see cref="HotkeyServiceCollectionExtensions.AddKlyrooHotkey"/> to get one configured for Hotkey.</param>
+    /// <param name="apiKey">The workspace or browser-scoped API key, sent as <c>Authorization: Bearer</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="http"/> or <paramref name="apiKey"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="apiKey"/> is blank or contains a character that is not printable ASCII.</exception>
     public HotkeyClient(HttpClient http, string apiKey)
     {
         ArgumentNullException.ThrowIfNull(http);
         ValidateHeaderToken(apiKey, nameof(apiKey));
         _http = http;
         _authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+    }
+
+    /// <summary>Gets or sets the largest successful JSON response body the client reads, in bytes. The default is 16 MiB.</summary>
+    /// <value>A positive number of bytes, counted after decompression.</value>
+    /// <remarks>
+    /// A response whose <c>Content-Length</c> is larger is rejected before it is read; a body without a length is counted as it is read.
+    /// Either way the call throws <see cref="InvalidDataException"/>. Error bodies have their own 64 KiB limit, and
+    /// <see cref="CopyDownloadToAsync"/> and <see cref="CopyUsageCsvToAsync"/> stream into your destination without this limit.
+    /// Set it before you share the client between threads.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is zero or negative.</exception>
+    public long MaxResponseBytes
+    {
+        get => _maxResponseBytes;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            _maxResponseBytes = value;
+        }
     }
 
     private static byte[] Serialize<TBody>(TBody body, JsonTypeInfo<TBody> bodyTypeInfo) =>
@@ -57,9 +82,20 @@ public sealed partial class HotkeyClient
     private async Task<T> ReadAsync<T>(HttpMethod method, string path, byte[]? payload, string? idempotencyKey, JsonTypeInfo<T> responseTypeInfo, CancellationToken cancellationToken)
     {
         using var response = await SendAsync(method, path, payload, idempotencyKey, "application/json", cancellationToken).ConfigureAwait(false);
-        return await response.Content.ReadFromJsonAsync(responseTypeInfo, cancellationToken).ConfigureAwait(false)
+        var limit = _maxResponseBytes;
+        if (response.Content.Headers.ContentLength > limit)
+            throw ResponseTooLarge(limit);
+
+        // A chunked or decompressed body has no length to check up front, so count the bytes as they are read.
+        var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var bounded = new StreamContent(new BoundedReadStream(body, limit));
+        bounded.Headers.ContentType = response.Content.Headers.ContentType;
+        return await bounded.ReadFromJsonAsync(responseTypeInfo, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Hotkey returned an empty JSON result.");
     }
+
+    private static InvalidDataException ResponseTooLarge(long limit) =>
+        new($"Hotkey returned a JSON response larger than MaxResponseBytes ({limit} bytes).");
 
     private async Task DeleteAsync(string path, CancellationToken cancellationToken)
     {
@@ -209,8 +245,59 @@ public sealed partial class HotkeyClient
         ArgumentException.ThrowIfNullOrWhiteSpace(value, paramName);
         foreach (var c in value)
         {
-            if (c < 0x21 || c == 0x7f)
-                throw new ArgumentException("Header token must not contain whitespace or control characters.", paramName);
+            // HTTP sends header values as ASCII: anything else would fail only when the request is sent.
+            if (c is < '!' or > '~')
+                throw new ArgumentException("Header token must be printable ASCII, without whitespace or control characters.", paramName);
+        }
+    }
+
+    // Counts the bytes read from a response body and throws once they pass the limit.
+    private sealed class BoundedReadStream(Stream inner, long limit) : Stream
+    {
+        private long _total;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+
+        public override int Read(Span<byte> buffer) => Count(inner.Read(buffer));
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Count(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            Count(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        private int Count(int read)
+        {
+            _total += read;
+            return _total > limit ? throw ResponseTooLarge(limit) : read;
         }
     }
 }

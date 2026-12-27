@@ -58,18 +58,19 @@ Keeping the workspace key out of worker processes limits blast radius if a singl
 
 `HotkeyWebhook.VerifyAndRead` authenticates the raw HTTP body **before** deserializing JSON:
 
-1. **Header validation:** Parses `Hotkey-Signature` strictly as `t=<unix_seconds>,v1=<64_hex_chars>` (rejecting extra suffixes, malformed hex, or overlong timestamps).
+1. **Header validation:** Parses `Hotkey-Signature` strictly as `t=<unix_seconds>` followed by one to eight `,v1=<64_hex_chars>` entries (rejecting any other entry, malformed hex, overlong timestamps, or a ninth signature).
 2. **Replay window:** Rejects timestamps outside **±300 seconds (5 minutes)** around `now ?? DateTimeOffset.UtcNow`.
-3. **Constant-time HMAC-SHA256:** Hashes `"<timestamp>." + rawBody` using stack-allocated buffers for the timestamp prefix and standard-length secrets, zeroes secret bytes in a `finally` block (`CryptographicOperations.ZeroMemory`), and compares against `v1` with `CryptographicOperations.FixedTimeEquals`.
+3. **Constant-time HMAC-SHA256:** Hashes `"<timestamp>." + rawBody` using stack-allocated buffers for the timestamp prefix and standard-length secrets, zeroes secret bytes in a `finally` block (`CryptographicOperations.ZeroMemory`), and compares it against every `v1` entry with `CryptographicOperations.FixedTimeEquals`. One match is enough. With several secrets (the `IReadOnlyList<string>` overload), it computes one digest per secret and accepts the delivery if any digest matches any entry.
 4. **Source-generated deserialization:** Deserializes `HotkeyEvent` with `HotkeyJsonContext.Default.HotkeyEvent` only after authentication succeeds, and rejects events missing a non-empty `Id` or `Type`.
 
 Because verification hashes the exact transmitted bytes, parsing and re-serializing JSON before calling `VerifyAndRead` will break the signature.
 
 ## Transport hardening and credential hygiene
 
-- **Header injection protection:** Both `apiKey` and caller-supplied `idempotencyKey` are validated to reject whitespace and ASCII control characters (`\r`, `\n`, `< 0x21`, `0x7f`).
+- **Header injection protection:** Both `apiKey` and caller-supplied `idempotencyKey` are validated to reject whitespace, ASCII control characters (`\r`, `\n`, `< 0x21`, `0x7f`) and any character outside ASCII.
 - **Resource ID validation:** Every resource identifier (`browserId`, `askId`, `embedId`, `downloadId`, `keyId`, `endpointId`, `signInId`) is validated to contain only ASCII letters, digits, `_` and `-` before building request paths, eliminating path traversal or query smuggling.
 - **Bounded error responses:** Error bodies are read with a 64 KiB cap (`MaxErrorBodyBytes`) so a misbehaving proxy returning a large HTML page cannot exhaust backend memory.
+- **Bounded JSON responses:** Successful JSON bodies are read up to `HotkeyClient.MaxResponseBytes` (16 MiB by default). The client checks `Content-Length` before reading, and counts the bytes as it reads a chunked or decompressed body. A larger body throws `InvalidDataException`. `CopyDownloadToAsync` and `CopyUsageCsvToAsync` stream into your destination and are not limited.
 - **No redirects or cookies:** `AddKlyrooHotkey` configures `SocketsHttpHandler` with `AllowAutoRedirect = false` (preventing bearer token leakage to a redirect target), `UseCookies = false`, `PooledConnectionLifetime = 2 minutes` (safe DNS rotation), `ConnectTimeout = 10 seconds` and `MaxResponseHeadersLength = 32` KiB.
 - **Secret-safe models:** Types carrying expiring links, embed tokens or secrets (`HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey`, `HotkeyWebhookEndpoint`) are `sealed class` types rather than `record` types, so compiler-generated `ToString()` never prints sensitive fields into structured logs.
 

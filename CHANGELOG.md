@@ -4,6 +4,21 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- XML documentation for every public type and member: the route each `HotkeyClient` method calls, its parameters, the exceptions it throws and whether it is retried. The build now fails on an undocumented public member (`CS1591` is no longer suppressed).
+- `HotkeyClient.MaxResponseBytes` (default 16 MiB) limits the size of a successful JSON response. A larger body throws `InvalidDataException`, whether the size comes from `Content-Length` or from counting a chunked or decompressed body. Downloads and CSV exports are not limited.
+- `HotkeyWebhook.VerifyAndRead(ReadOnlySpan<byte>, string?, IReadOnlyList<string> secrets, DateTimeOffset?)` accepts a delivery signed with any of several secrets, so a receiver can accept the old and the new secret while it rotates them.
+
+### Changed
+
+- A successful JSON response larger than 16 MiB now throws `InvalidDataException` instead of being read whole. Raise `HotkeyClient.MaxResponseBytes` if you expect larger pages.
+- `HotkeyWebhook.VerifyAndRead` accepts a `Hotkey-Signature` header with up to eight `v1` signatures and succeeds if any of them matches. It used to accept exactly one. A header with more than eight, or with any malformed entry, is still rejected.
+
+### Fixed
+
+- `HotkeyClient` rejects an API key or idempotency key that is not printable ASCII (an accented letter, a Unicode line separator) with an `ArgumentException` when it is given, instead of an `HttpRequestException` when the request is sent.
+
 ## [0.1.0-preview.2]
 
 ### Changed
