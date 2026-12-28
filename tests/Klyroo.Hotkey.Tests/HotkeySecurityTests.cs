@@ -329,6 +329,100 @@ public sealed class HotkeySecurityTests
             requests);
     }
 
+    public static TheoryData<Uri> InvalidWebhookUrls =>
+    [
+        new Uri("http://example.com/hook"),
+        new Uri("/hook", UriKind.Relative),
+        new Uri("", UriKind.Relative),
+        new Uri("https://user:pass@example.com/hook"),
+        new Uri("https://example.com/hook#frag"),
+        new Uri("ftp://example.com/hook")
+    ];
+
+    public static TheoryData<WebhookEndpointSettings> IncompleteWebhookCreateSettings =>
+    [
+        new WebhookEndpointSettings(Url: null, Events: ["ask.done"]),
+        new WebhookEndpointSettings(Url: new Uri("   ", UriKind.Relative), Events: ["ask.done"]),
+        new WebhookEndpointSettings(Url: new Uri("https://example.com/hook"), Events: []),
+        new WebhookEndpointSettings(Url: new Uri("https://example.com/hook"), Events: null)
+    ];
+
+    [Theory]
+    [MemberData(nameof(InvalidWebhookUrls))]
+    public async Task CreateWebhookEndpointRejectsInvalidUrls(Uri badUrl)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));
+        var client = new HotkeyClient(http, "valid-key");
+        var settings = new WebhookEndpointSettings(badUrl, ["ask.done"]);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.CreateWebhookEndpointAsync(settings, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [MemberData(nameof(IncompleteWebhookCreateSettings))]
+    public async Task CreateWebhookEndpointRejectsMissingUrlOrEmptyEvents(WebhookEndpointSettings invalidSettings)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));
+        var client = new HotkeyClient(http, "valid-key");
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.CreateWebhookEndpointAsync(invalidSettings, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [MemberData(nameof(InvalidWebhookUrls))]
+    public async Task UpdateWebhookEndpointRejectsInvalidUrls(Uri badUrl)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));
+        var client = new HotkeyClient(http, "valid-key");
+        var settings = new WebhookEndpointSettings(Url: badUrl);
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.UpdateWebhookEndpointAsync("whe_1", settings, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task WebhookEndpointCreateAndUpdateSendValidRequests()
+    {
+        var requests = new List<(HttpMethod Method, string Path)>();
+        using var http = new HttpClient(new StubHandler((request, _) =>
+        {
+            requests.Add((request.Method, request.RequestUri!.AbsolutePath));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"id":"whe_1","url":"https://example.com/hook","events":["ask.done"]}""",
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        }));
+        var client = new HotkeyClient(http, "valid-key");
+
+        var created = await client.CreateWebhookEndpointAsync(
+            new WebhookEndpointSettings(new Uri("https://example.com/hook"), ["ask.done"]),
+            cancellationToken: TestContext.Current.CancellationToken);
+        var updatedUrl = await client.UpdateWebhookEndpointAsync(
+            "whe_1",
+            new WebhookEndpointSettings(Url: new Uri("https://example.com/hook-v2")),
+            cancellationToken: TestContext.Current.CancellationToken);
+        var updatedDescription = await client.UpdateWebhookEndpointAsync(
+            "whe_1",
+            new WebhookEndpointSettings(Description: "production"),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("whe_1", created.Id);
+        Assert.Equal("whe_1", updatedUrl.Id);
+        Assert.Equal("whe_1", updatedDescription.Id);
+        Assert.Equal(
+            [
+                (HttpMethod.Post, "/v1/webhook_endpoints"),
+                (HttpMethod.Patch, "/v1/webhook_endpoints/whe_1"),
+                (HttpMethod.Patch, "/v1/webhook_endpoints/whe_1")
+            ],
+            requests);
+    }
+
     private static string Sign(long timestamp, ReadOnlySpan<byte> body, string secret)
     {
         var prefix = Encoding.ASCII.GetBytes($"{timestamp}.");
