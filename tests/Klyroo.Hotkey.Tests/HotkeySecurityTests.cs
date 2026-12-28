@@ -258,6 +258,77 @@ public sealed class HotkeySecurityTests
         Assert.Equal(file, destination.ToArray());
     }
 
+    public static TheoryData<AskCreate> InvalidAskSettings =>
+    [
+        new AskCreate("brw_1", "Sign in", Tab: 1, Url: new Uri("https://example.com/")),
+        new AskCreate("brw_1", "Sign in"),
+        new AskCreate("brw_1", "Sign in", Tab: 0),
+        new AskCreate("brw_1", "Sign in", Tab: -1),
+        new AskCreate("brw_1", "Sign in", Url: new Uri("/login", UriKind.Relative)),
+        new AskCreate("brw_1", "Sign in", Url: new Uri("ftp://example.com/login")),
+        new AskCreate("brw_1", "Sign in", Url: new Uri("javascript:alert(1)")),
+        new AskCreate("brw_1", "Sign in", Url: new Uri("https://user:pass@example.com/")),
+        new AskCreate("brw_1", "Sign in", Url: new Uri("http://user@example.com/")),
+        new AskCreate("brw_1", "   ", Tab: 1),
+        new AskCreate("../brw", "Sign in", Tab: 1)
+    ];
+
+    [Theory]
+    [MemberData(nameof(InvalidAskSettings))]
+    public async Task CreateAskRejectsInvalidTargetsUrlsAndIdentifiers(AskCreate invalidSettings)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));
+        var client = new HotkeyClient(http, "valid-key");
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            client.CreateAskAsync(invalidSettings, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    [InlineData(1441)]
+    public async Task CreateAskRejectsTimeoutMinutesOutOfRange(int timeoutMinutes)
+    {
+        using var http = new HttpClient(new StubHandler((_, _) => throw new InvalidOperationException("Must not send")));
+        var client = new HotkeyClient(http, "valid-key");
+        var settings = new AskCreate("brw_1", "Sign in", Tab: 1, TimeoutMinutes: timeoutMinutes);
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            client.CreateAskAsync(settings, cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CreateAskSendsValidTabAndUrlRequestsToAsksEndpoint()
+    {
+        var requests = new List<(HttpMethod Method, string Path)>();
+        using var http = new HttpClient(new StubHandler((request, _) =>
+        {
+            requests.Add((request.Method, request.RequestUri!.AbsolutePath));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = new StringContent(
+                    """{"id":"ask_1","browser":{"id":"brw_1"},"status":"waiting","tab":2}""",
+                    Encoding.UTF8,
+                    "application/json")
+            });
+        }));
+        var client = new HotkeyClient(http, "valid-key");
+
+        var byTab = await client.CreateAskAsync(
+            new AskCreate("brw_1", "Solve captcha", Tab: 2, TimeoutMinutes: 1),
+            cancellationToken: TestContext.Current.CancellationToken);
+        var byUrl = await client.CreateAskAsync(
+            new AskCreate("brw_1", "Sign in", Url: new Uri("https://example.com/login"), TimeoutMinutes: 1440),
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("ask_1", byTab.Id);
+        Assert.Equal("ask_1", byUrl.Id);
+        Assert.Equal(
+            [(HttpMethod.Post, "/v1/asks"), (HttpMethod.Post, "/v1/asks")],
+            requests);
+    }
+
     private static string Sign(long timestamp, ReadOnlySpan<byte> body, string secret)
     {
         var prefix = Encoding.ASCII.GetBytes($"{timestamp}.");
