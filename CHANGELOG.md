@@ -4,6 +4,8 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0-preview.3]
+
 ### Added
 
 - XML documentation for every public type and member: the route each `HotkeyClient` method calls, its parameters, the exceptions it throws and whether it is retried. The build now fails on an undocumented public member (`CS1591` is no longer suppressed).
