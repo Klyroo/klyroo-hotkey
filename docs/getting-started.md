@@ -38,7 +38,59 @@ builder.Services.AddKlyrooHotkey(
     services => services.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]
         ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey."));
 
+// Replace with the sign-in of your app. The endpoint below needs to know who the user is.
+builder.Services.AddAuthentication().AddCookie();
+builder.Services.AddAuthorization();
+
+builder.Services.AddSingleton<IBrowserDirectory, MemoryStore>();
+builder.Services.AddSingleton<IWebhookStore, MemoryStore>();
+
 var app = builder.Build();
+
+app.MapPortal();
+app.MapHotkeyWebhook();
+
+app.Run();
+```
+
+Steps 3 and 4 write the two `Map` methods. They keep two things on your side: which browser belongs to which user, and which webhook deliveries were already handled. Create `Storage.cs` with a version in memory that is enough to try the flow, and replace it with tables of your database, with a unique constraint on the event ID:
+
+```csharp title="Storage.cs"
+using System.Collections.Concurrent;
+
+public interface IBrowserDirectory
+{
+    Task SaveBrowserIdAsync(string userId, string browserId, CancellationToken cancellationToken);
+}
+
+public interface IWebhookStore
+{
+    /// <summary>False when the event was already recorded.</summary>
+    Task<bool> TryRecordEventAsync(string eventId, string type, CancellationToken cancellationToken);
+
+    Task ResumeWorkflowForBrowserAsync(string browserId, string eventId, CancellationToken cancellationToken);
+}
+
+public sealed class MemoryStore(ILogger<MemoryStore> logger) : IBrowserDirectory, IWebhookStore
+{
+    private readonly ConcurrentDictionary<string, string> _browsers = new();
+    private readonly ConcurrentDictionary<string, string> _events = new();
+
+    public Task SaveBrowserIdAsync(string userId, string browserId, CancellationToken cancellationToken)
+    {
+        _browsers[userId] = browserId;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> TryRecordEventAsync(string eventId, string type, CancellationToken cancellationToken) =>
+        Task.FromResult(_events.TryAdd(eventId, type));
+
+    public Task ResumeWorkflowForBrowserAsync(string browserId, string eventId, CancellationToken cancellationToken)
+    {
+        logger.LogInformation("Resume the workflow of browser {BrowserId} (event {EventId})", browserId, eventId);
+        return Task.CompletedTask;
+    }
+}
 ```
 
 `AddKlyrooHotkey` configures a named `HttpClient` (`"Klyroo.Hotkey"`) backed by `SocketsHttpHandler` with `AllowAutoRedirect = false`, `UseCookies = false`, a 2-minute pooled connection lifetime, a 10-second connect timeout and a 32 KiB response header limit, and binds `HotkeyClient` as a typed client.
@@ -51,45 +103,51 @@ In an authenticated server endpoint, resolve the signed-in user's stable ID on t
 using System.Security.Claims;
 using Klyroo.Hotkey;
 
-app.MapPost("/api/portal/handoff", async (
-    ClaimsPrincipal user,
-    HotkeyClient hotkey,
-    IBrowserDirectory directory,
-    CancellationToken cancellationToken) =>
+public static class PortalEndpoints
 {
-    var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
-    if (string.IsNullOrEmpty(userId))
-        return Results.Unauthorized();
-
-    var browser = await hotkey.GetOrCreateBrowserAsync(
-        new BrowserCreate(
-            ExternalId: userId,
-            TimeZone: "Europe/Paris",
-            Languages: ["fr-FR"]),
-        idempotencyKey: $"provision:{userId}",
-        cancellationToken: cancellationToken);
-
-    await directory.SaveBrowserIdAsync(userId, browser.Id, cancellationToken);
-
-    var operationId = $"handoff:{userId}:{DateTime.UtcNow:yyyyMMddHH}";
-    var ask = await hotkey.CreateAskAsync(
-        new AskCreate(
-            Browser: browser.Id,
-            Reason: "Sign in to your reporting portal",
-            Url: new Uri("https://reports.example.com/sign-in"),
-            TimeoutMinutes: 15,
-            SaveSignIn: true),
-        idempotencyKey: operationId,
-        cancellationToken: cancellationToken);
-
-    return Results.Ok(new
+    public static void MapPortal(this WebApplication app)
     {
-        ask.Id,
-        ask.Status,
-        HandoffUrl = ask.Link,
-        ask.LinkExpires
-    });
-}).RequireAuthorization();
+        app.MapPost("/api/portal/handoff", async (
+            ClaimsPrincipal user,
+            HotkeyClient hotkey,
+            IBrowserDirectory directory,
+            CancellationToken cancellationToken) =>
+        {
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrEmpty(userId))
+                return Results.Unauthorized();
+
+            var browser = await hotkey.GetOrCreateBrowserAsync(
+                new BrowserCreate(
+                    ExternalId: userId,
+                    TimeZone: "Europe/Paris",
+                    Languages: ["fr-FR"]),
+                idempotencyKey: $"provision:{userId}",
+                cancellationToken: cancellationToken);
+
+            await directory.SaveBrowserIdAsync(userId, browser.Id, cancellationToken);
+
+            var operationId = $"handoff:{userId}:{DateTime.UtcNow:yyyyMMddHH}";
+            var ask = await hotkey.CreateAskAsync(
+                new AskCreate(
+                    Browser: browser.Id,
+                    Reason: "Sign in to your reporting portal",
+                    Url: new Uri("https://reports.example.com/sign-in"),
+                    TimeoutMinutes: 15,
+                    SaveSignIn: true),
+                idempotencyKey: operationId,
+                cancellationToken: cancellationToken);
+
+            return Results.Ok(new
+            {
+                ask.Id,
+                ask.Status,
+                HandoffUrl = ask.Link,
+                ask.LinkExpires
+            });
+        }).RequireAuthorization();
+    }
+}
 ```
 
 Store `browser.Id` in your server-side user table and never accept a client-supplied browser ID without checking ownership. Deliver `ask.Link` only to the authenticated session of that user.
@@ -101,37 +159,50 @@ When the person completes or cancels the handoff, Hotkey sends a signed webhook 
 ```csharp title="HotkeyWebhookEndpoint.cs"
 using Klyroo.Hotkey;
 
-app.MapPost("/webhooks/hotkey", async (
-    HttpRequest request,
-    IConfiguration config,
-    IWebhookStore store,
-    CancellationToken cancellationToken) =>
+public static class HotkeyWebhookEndpoint
 {
-    using var buffer = new MemoryStream();
-    await request.Body.CopyToAsync(buffer, cancellationToken);
+    public static void MapHotkeyWebhook(this WebApplication app)
+    {
+        app.MapPost("/webhooks/hotkey", async (
+            HttpRequest request,
+            IConfiguration config,
+            IWebhookStore store,
+            CancellationToken cancellationToken) =>
+        {
+            using var buffer = new MemoryStream();
+            await request.Body.CopyToAsync(buffer, cancellationToken);
 
-    var signature = request.Headers["Hotkey-Signature"].ToString();
-    var secret = config["Hotkey:WebhookSecret"]
-        ?? throw new InvalidOperationException("Missing server setting Hotkey:WebhookSecret.");
+            var signature = request.Headers["Hotkey-Signature"].ToString();
+            var secret = config["Hotkey:WebhookSecret"]
+                ?? throw new InvalidOperationException("Missing server setting Hotkey:WebhookSecret.");
 
-    var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secret);
-    if (delivery is null)
-        return Results.Unauthorized();
+            var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secret);
+            if (delivery is null)
+                return Results.Unauthorized();
 
-    // Record delivery.Id with a unique constraint before resuming workflow state.
-    if (!await store.TryRecordEventAsync(delivery.Id, delivery.Type, cancellationToken))
-        return Results.Ok();
+            // Record delivery.Id with a unique constraint before resuming workflow state.
+            if (!await store.TryRecordEventAsync(delivery.Id, delivery.Type, cancellationToken))
+                return Results.Ok();
 
-    if (delivery.Type == "ask.done" && delivery.Browser is { Id: var browserId })
-        await store.ResumeWorkflowForBrowserAsync(browserId, delivery.Id, cancellationToken);
+            if (delivery.Type == "ask.done" && delivery.Browser is { Id: var browserId })
+                await store.ResumeWorkflowForBrowserAsync(browserId, delivery.Id, cancellationToken);
 
-    return Results.Ok();
-});
+            return Results.Ok();
+        });
+    }
+}
 ```
 
 ## 5. Call the endpoint from a Blazor or .NET MAUI client
 
-Your frontend never touches `HotkeyClient` or any API key. A Blazor component or .NET MAUI page calls your own authenticated endpoint and opens the expiring link returned for that user:
+Your frontend never touches `HotkeyClient` or any API key. A Blazor component or .NET MAUI page calls your own authenticated endpoint and opens the expiring link returned for that user. The component below uses [Klyroo.UI](https://github.com/klyroo/klyroo-ui) and runs in the browser, in the `.Client` project of a Blazor Web App, whose `Program.cs` registers the `HttpClient`:
+
+```csharp title="Program.cs (.Client project)"
+builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
+```
+
+A component that runs on the server (Interactive Server) does not need the endpoint: move the body of `MapPortal` to a service of your own and inject it.
+
 
 ```razor title="PortalSync.razor"
 @inject HttpClient Api
@@ -155,11 +226,17 @@ Your frontend never touches `HotkeyClient` or any API key. A Blazor component or
     private async Task StartHandoffAsync()
     {
         _loading = true;
-        var result = await Api.PostAsJsonAsync("/api/portal/handoff", new { });
-        result.EnsureSuccessStatusCode();
-        var body = await result.Content.ReadFromJsonAsync<HandoffResponse>();
-        _handoffUrl = body?.HandoffUrl?.ToString();
-        _loading = false;
+        try
+        {
+            var result = await Api.PostAsJsonAsync("/api/portal/handoff", new { });
+            result.EnsureSuccessStatusCode();
+            var body = await result.Content.ReadFromJsonAsync<HandoffResponse>();
+            _handoffUrl = body?.HandoffUrl?.ToString();
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private sealed record HandoffResponse(string Id, string Status, Uri? HandoffUrl, DateTimeOffset? LinkExpires);
