@@ -4,6 +4,10 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- The getting started guide can be followed as written: one `Program.cs` with the endpoints in extension methods, and the interfaces they use with an in-memory implementation.
+
 ## [0.1.0-preview.3]
 
 ### Added
