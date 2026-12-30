@@ -4,11 +4,11 @@ A server-side .NET 10 and .NET 11 client for [Hotkey](https://docs.hotkey.so/). 
 
 [![CI](https://github.com/klyroo/klyroo-hotkey/actions/workflows/ci.yml/badge.svg)](https://github.com/klyroo/klyroo-hotkey/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/vpre/Klyroo.Hotkey.svg)](https://www.nuget.org/packages/Klyroo.Hotkey)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/klyroo/klyroo-hotkey/blob/main/LICENSE) [![Docs](https://img.shields.io/badge/docs-hotkey.klyroo.xyz-c85b37)](https://hotkey.klyroo.xyz/) [![Good first issues](https://img.shields.io/github/issues/Klyroo/klyroo-hotkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/Klyroo/klyroo-hotkey/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/klyroo/klyroo-hotkey/blob/main/LICENSE) [![Docs](https://img.shields.io/badge/docs-hotkey.klyroo.xyz-c85b37)](https://hotkey.klyroo.xyz/) [![Discord](https://img.shields.io/badge/discord-join%20the%20community-5865F2?logo=discord&logoColor=white)](https://klyroo.xyz/discord/) [![Good first issues](https://img.shields.io/github/issues/Klyroo/klyroo-hotkey/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/Klyroo/klyroo-hotkey/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
 
 [![The Klyroo.Hotkey playground: a provisioned browser profile with a waiting human handoff and its expiring link, the knobs on the left and the C# code on the right](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/.github/assets/playground-light.png)](https://klyroo.xyz/playground/hotkey/)
 
-**[Documentation](https://hotkey.klyroo.xyz/)** · **[Open the playground](https://klyroo.xyz/playground/hotkey/)** · [Getting started](docs/getting-started.md) · [Guides](docs/guides.md) · [Contributing](CONTRIBUTING.md)
+**[Documentation](https://hotkey.klyroo.xyz/)** · **[Open the playground](https://klyroo.xyz/playground/hotkey/)** · [Getting started](docs/getting-started.md) · [Guides](docs/guides.md) · [Contributing](CONTRIBUTING.md) · **[Discord](https://klyroo.xyz/discord/)**
 
 ![Klyroo.Hotkey emblem](https://raw.githubusercontent.com/Klyroo/klyroo-hotkey/main/assets/hotkey.png)
 
@@ -156,6 +156,7 @@ Klyroo.Hotkey is built in the open, and a contribution of any size helps, from a
 - **Pick a [good first issue](https://github.com/Klyroo/klyroo-hotkey/issues?q=is%3Aopen+label%3A%22good+first+issue%22).** Each one names the files to touch and how to check the result, and you can ask questions on the issue itself.
 - **Pin down a documented rule with a test.** The guides and the FAQ promise argument checks that no test in `tests/Klyroo.Hotkey.Tests` exercises yet: `CreateAskAsync` (one tab or one URL, a timeout from 1 to 1440 minutes) and the HTTPS-only webhook URLs of `CreateWebhookEndpointAsync`. A test that fails if one of them breaks is a complete pull request.
 - **Improve the documentation.** Every page of [hotkey.klyroo.xyz](https://hotkey.klyroo.xyz/) has an "Edit this page" link to its Markdown file in `docs/`, and most public members of `HotkeyClient` still have no XML documentation, so IntelliSense shows nothing for them.
+- **Join the community on [Discord](https://klyroo.xyz/discord/).** Ask for help, show what you build with Klyroo, and talk with the people who write it.
 - **Report what surprised you.** A bug report with a minimal reproduction, or a question in [Discussions](https://github.com/Klyroo/klyroo-hotkey/discussions), shows us where the library or its docs fall short.
 
 [CONTRIBUTING.md](https://github.com/klyroo/klyroo-hotkey/blob/main/CONTRIBUTING.md) walks you from a fresh clone to an open pull request, with a map of the code. Please follow the [code of conduct](https://github.com/klyroo/klyroo-hotkey/blob/main/CODE_OF_CONDUCT.md), and report security issues privately as described in [SECURITY.md](https://github.com/klyroo/klyroo-hotkey/blob/main/SECURITY.md).
