@@ -30,6 +30,14 @@ jobs:
         run: dotnet test Klyroo.Hotkey.slnx -c Release --no-build --nologo
       - name: NativeAOT and trimming analyzers
         run: dotnet build src/Klyroo.Hotkey/Klyroo.Hotkey.csproj -c Release -p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true --nologo
+      - name: Install the NativeAOT toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Publish and run the example with NativeAOT
+        run: |
+          dotnet publish examples/HandoffExample -c Release -r linux-x64 -p:PublishAot=true --nologo
+          output="$(examples/HandoffExample/bin/Release/net11.0/linux-x64/publish/HandoffExample)"
+          echo "$output"
+          grep -qF "Same delivery again: already handled (200)" <<<"$output" || { echo "::error::HandoffExample did not print the expected output"; exit 1; }
       - name: Pack
         run: dotnet pack Klyroo.Hotkey.slnx -c Release --no-build -o ./artifacts/nupkgs --nologo
       - name: Verify NuGet metadata

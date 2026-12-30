@@ -7,6 +7,7 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 ### Added
 
 - Guides to check the account behind a key and to read a list page by page, and a place in a guide for every public type.
+- `examples/HandoffExample`, a program that shows one browser per user, a handoff, its signed webhook and a long rate limit, against simulated answers: no account and no key. CI publishes it with NativeAOT, with the whole library, and runs it.
 
 ## [0.1.0-preview.4]
 
