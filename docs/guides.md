@@ -2,6 +2,7 @@
 
 Task-oriented recipes for managing cloud browser profiles, human handoffs, live views, downloads, usage exports, browser-scoped keys, signed webhooks and offline tests with `Klyroo.Hotkey`. Each recipe states its goal, shows complete code and notes the edge cases. For initial setup, see [Getting started](getting-started.md).
 
+- [Check the account behind a key](#check-the-account-behind-a-key)
 - [Provision and reuse one browser per user](#provision-and-reuse-one-browser-per-user)
 - [Manage browser lifecycle, locale and tabs](#manage-browser-lifecycle-locale-and-tabs)
 - [Request a human handoff, renew links and manage sign-ins](#request-a-human-handoff-renew-links-and-manage-sign-ins)
@@ -9,9 +10,26 @@ Task-oriented recipes for managing cloud browser profiles, human handoffs, live 
 - [Manage webhook endpoints programmatically](#manage-webhook-endpoints-programmatically)
 - [Configure origins and embed a live view](#configure-origins-and-embed-a-live-view)
 - [Stream browser downloads and usage exports](#stream-browser-downloads-and-usage-exports)
+- [Read a list page by page](#read-a-list-page-by-page)
 - [Issue and revoke browser-scoped agent keys](#issue-and-revoke-browser-scoped-agent-keys)
 - [Handle rate limits and transient errors](#handle-rate-limits-and-transient-errors)
 - [Test workflows without network calls](#test-workflows-without-network-calls)
+
+## Check the account behind a key
+
+Goal: verify at startup that the API key works and belongs to the workspace you expect, before any user depends on it.
+
+```csharp
+HotkeyAccount account = await hotkey.GetAccountAsync(cancellationToken);
+HotkeyWorkspace workspace = await hotkey.GetWorkspaceAsync(cancellationToken);
+
+if (workspace.Id != expectedWorkspaceId)
+    throw new InvalidOperationException($"The Hotkey key of {account.Name} belongs to the workspace {workspace.Name}.");
+
+var embedReady = workspace.EmbedOrigins?.Contains("https://app.example.com") == true;
+```
+
+`HotkeyAccount.Workspace` is the workspace of the account, and `GetWorkspaceAsync` reads the one the key acts on, with its settings. A key that Hotkey refuses throws a `HotkeyException`, see [Handle rate limits and transient errors](#handle-rate-limits-and-transient-errors). `HotkeyWorkspace.Plan` is the raw JSON Hotkey returns, so a field Hotkey adds to it is readable without a new version of this package.
 
 ## Provision and reuse one browser per user
 
@@ -74,6 +92,8 @@ foreach (var tab in tabs.Data)
 await hotkey.SleepBrowserAsync(browserId, $"sleep:{operationId}", cancellationToken);
 ```
 
+Each `HotkeyTab.Id` is the number to pass as `AskCreate.Tab`.
+
 `DeleteBrowserAsync(browserId)` is never retried automatically; check `HotkeyBrowserDeletion.Deleted` and remove the browser mapping from your database once deleted.
 
 ## Request a human handoff, renew links and manage sign-ins
@@ -98,7 +118,7 @@ var ask = await hotkey.CreateAskAsync(
 - **Deliver `ask.Link` only to the authenticated user** who owns `browserId`. Never log `ask.Link` (the `HotkeyAsk` class is not a `record`, so `ToString()` does not print the link).
 - **Renew an expired link** while the ask is still pending: `var renewed = await hotkey.RenewAskLinkAsync(ask.Id, renewOperationId, cancellationToken);`. Renewing invalidates the previous link.
 - **Cancel an open ask** if the user abandons the flow: `await hotkey.CancelAskAsync(ask.Id, note: "Cancelled by operator", cancelOperationId, cancellationToken);`.
-- **Inspect or forget saved sign-ins** when a user disconnects an integration:
+- **Inspect or forget saved sign-ins** when a user disconnects an integration. A `HotkeySignIn` names the site, the user name and the last use, and holds no password:
 
 ```csharp
 var signIns = await hotkey.ListSignInsAsync(browserId, limit: 50, cancellationToken: cancellationToken);
@@ -229,6 +249,8 @@ foreach (var file in downloads.Data)
 }
 ```
 
+Each `HotkeyDownload` also gives the original `Name`, the `MediaType`, the `SizeBytes` and when the stored file `Expires`. The name comes from the site the browser visited: show it, but do not build a path from it, which is why the sample names the files after `Id`.
+
 Writing to a `.part` file first protects against interrupted transfers, because `CopyDownloadToAsync` and `CopyUsageCsvToAsync` leave the destination stream open and can leave partial bytes if the connection drops mid-stream.
 
 To query structured usage metrics or export usage as CSV:
@@ -240,9 +262,35 @@ var usage = await hotkey.GetUsageAsync(
     groupByExternalId: true,
     cancellationToken: cancellationToken);
 
+foreach (HotkeyUsage row in usage.Data)
+{
+    Console.WriteLine($"{row.ExternalId ?? row.Browser?.Id}: {row.AwakeMinutes} min awake, {row.Asks} asks, {row.DownloadBytes} bytes");
+}
+
 await using var csv = File.Create("usage-november.csv");
 await hotkey.CopyUsageCsvToAsync(csv, from: new DateOnly(2026, 11, 1), to: new DateOnly(2026, 11, 30), cancellationToken: cancellationToken);
 ```
+
+`GetUsageAsync` returns a `HotkeyUsagePage`: the rows, the period (`From` and `To`) and `Total`, the totals as the raw JSON Hotkey returns. A row is about one browser (a `HotkeyBrowserRef`, with its ID, name and external ID), or about one external ID with `groupByExternalId: true`.
+
+## Read a list page by page
+
+Goal: read a list that is longer than one page.
+
+Every `List...Async` method returns a `HotkeyPage<T>`: the items in `Data`, whether more follow in `HasMore`, and the cursor of the next page in `NextCursor`. A page holds at most 100 items. Pass the cursor as `after`:
+
+```csharp
+string? cursor = null;
+do
+{
+    HotkeyPage<HotkeyDownload> page = await hotkey.ListDownloadsAsync(browserId, limit: 100, after: cursor, cancellationToken: cancellationToken);
+    foreach (var file in page.Data) Console.WriteLine($"{file.Name}: {file.State}");
+    cursor = page.HasMore ? page.NextCursor : null;
+}
+while (cursor is not null);
+```
+
+`EnumerateBrowsersAsync` does this for browsers. `GetUsageAsync` takes the same `after` and returns the same three members.
 
 ## Issue and revoke browser-scoped agent keys
 
