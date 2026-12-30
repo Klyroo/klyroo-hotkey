@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Klyroo.Hotkey\Klyroo.Hotkey.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- A NativeAOT publish then checks the whole library, not only the members this example calls. -->
+    <TrimmerRootAssembly Include="Klyroo.Hotkey" />
+  </ItemGroup>
+</Project>

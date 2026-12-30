@@ -66,6 +66,7 @@ flowchart LR
 | `src/Klyroo.Hotkey/HotkeyServiceCollectionExtensions.cs` | `AddKlyrooHotkey`: the named `HttpClient`, its `SocketsHttpHandler` settings and the typed client. |
 | `src/Klyroo.Hotkey/HotkeyException.cs` | The error type, with the Hotkey error code, request ID, retry delay and existing browser ID. |
 | `tests/Klyroo.Hotkey.Tests` | `HotkeyTests.cs` (registration, retries, conflicts, paging, downloads, webhooks) and `HotkeySecurityTests.cs` (header injection, path injection, bounded error bodies, webhook replay and tampering). |
+| `examples/HandoffExample` | A console app that runs a handoff from end to end against simulated answers, with no key. CI runs it. |
 | `skills/klyroo-hotkey/SKILL.md` | The skill file that tells AI coding agents how to use the package. |
 | `assets/hotkey.png` | The package icon, packed into the `.nupkg`. |
 | `build/Version.props` | The package version (`VersionPrefix` and `VersionSuffix`). |
@@ -78,7 +79,7 @@ flowchart LR
 ```bash
 dotnet build Klyroo.Hotkey.slnx -c Release
 dotnet test Klyroo.Hotkey.slnx -c Release --no-build
-dotnet format Klyroo.Hotkey.slnx --include src/ tests/   # fix formatting of the files you touched
+dotnet format Klyroo.Hotkey.slnx --include src/ tests/ examples/   # fix formatting of the files you touched
 dotnet format Klyroo.Hotkey.slnx --verify-no-changes   # the formatting check CI runs
 dotnet build src/Klyroo.Hotkey/Klyroo.Hotkey.csproj -c Release -p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true   # the AOT and trimming check CI runs
 dotnet pack Klyroo.Hotkey.slnx -c Release --no-build -o ./artifacts/nupkgs   # the package CI builds

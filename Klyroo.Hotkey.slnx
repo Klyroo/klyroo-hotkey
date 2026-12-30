@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/examples/">
+    <Project Path="examples/HandoffExample/HandoffExample.csproj" />
+  </Folder>
   <Project Path="src/Klyroo.Hotkey/Klyroo.Hotkey.csproj" />
   <Project Path="tests/Klyroo.Hotkey.Tests/Klyroo.Hotkey.Tests.csproj" />
 </Solution>

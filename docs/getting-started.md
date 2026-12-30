@@ -245,6 +245,7 @@ A component that runs on the server (Interactive Server) does not need the endpo
 
 ## Next steps
 
+- A complete program to run from a clone of the repository, `dotnet run --project examples/HandoffExample`: [`HandoffExample`](https://github.com/Klyroo/klyroo-hotkey/tree/main/examples/HandoffExample) shows one browser per user, a handoff, its signed webhook and a long rate limit, against simulated answers: no account and no key.
 - [Guides](guides.md): idempotent provisioning, browser lifecycle, handoff renewal, webhook deduplication, live-view embeds, downloads, usage exports, scoped keys and offline unit testing.
 - [Concepts](concepts.md): server-side ownership, workspace vs browser-scoped keys, retry and idempotency rules, HMAC-SHA256 verification and design trade-offs.
 - [Platforms](platforms.md): server hosting, Blazor render modes, .NET MAUI clients, NativeAOT and trimming.
