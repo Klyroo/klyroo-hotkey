@@ -23,7 +23,7 @@ For anything larger than a bug fix (a new operation, a new parameter, a change o
 
    ```bash
    mkdir klyroo && cd klyroo
-   for r in ui query table form dashboard display spreadsheet agent hotkey stack; do
+   for r in ui query table form dashboard display spreadsheet guides agent hotkey stack; do
      git clone https://github.com/klyroo/klyroo-$r.git
    done
    cd klyroo-hotkey
@@ -144,7 +144,7 @@ A maintainer reviews every pull request. Expect questions about the public API, 
 
 ## Versioning and releases
 
-Klyroo.Hotkey follows [Semantic Versioning](https://semver.org/). While the version is `0.x`, minor versions may contain breaking changes, always listed in the changelog. [Versioning and migration](https://github.com/Klyroo/klyroo-stack/blob/main/docs/versioning.md) has the full policy: what the promise covers and how an API is removed. The version lives in `build/Version.props` (`VersionPrefix` / `VersionSuffix`) and is the same in the ten Klyroo repositories, which release together. Maintainers release by bumping it in each of them, moving the `Unreleased` changelog entries under the new version, and running `build/tag-release.sh` from klyroo-stack: it checks that every repository is ready to release that version, then `--tag` creates the `v<version>` tags without pushing them. Pushing the tag starts `.github/workflows/release.yml`, which checks that the tag matches the version, builds, tests, packs, verifies the NuGet metadata, and waits for approval in the `nuget` environment before publishing to NuGet (Trusted Publishing, with a build provenance attestation) and creating the GitHub Release from the `CHANGELOG.md` section of that version.
+Klyroo.Hotkey follows [Semantic Versioning](https://semver.org/). While the version is `0.x`, minor versions may contain breaking changes, always listed in the changelog. [Versioning and migration](https://github.com/Klyroo/klyroo-stack/blob/main/docs/versioning.md) has the full policy: what the promise covers and how an API is removed. The version lives in `build/Version.props` (`VersionPrefix` / `VersionSuffix`) and is the same in the eleven Klyroo repositories, which release together. Maintainers release by bumping it in each of them, moving the `Unreleased` changelog entries under the new version, and running `build/tag-release.sh` from klyroo-stack: it checks that every repository is ready to release that version, then `--tag` creates the `v<version>` tags without pushing them. Pushing the tag starts `.github/workflows/release.yml`, which checks that the tag matches the version, builds, tests, packs, verifies the NuGet metadata, and waits for approval in the `nuget` environment before publishing to NuGet (Trusted Publishing, with a build provenance attestation) and creating the GitHub Release from the `CHANGELOG.md` section of that version.
 
 ## Issues
 
