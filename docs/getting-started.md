@@ -93,7 +93,7 @@ public sealed class MemoryStore(ILogger<MemoryStore> logger) : IBrowserDirectory
 }
 ```
 
-`AddKlyrooHotkey` configures a named `HttpClient` (`"Klyroo.Hotkey"`) backed by `SocketsHttpHandler` with `AllowAutoRedirect = false`, `UseCookies = false`, a 2-minute pooled connection lifetime, a 10-second connect timeout and a 32 KiB response header limit, and binds `HotkeyClient` as a typed client.
+`AddKlyrooHotkey` configures a named `HttpClient` (`"Klyroo.Hotkey"`) backed by `SocketsHttpHandler` with `AllowAutoRedirect = false`, `UseCookies = false`, a 2-minute pooled connection lifetime, a 10-second connect timeout and a 32 KiB response header limit, and binds `HotkeyClient` as a typed client. `IHotkeyClient` resolves to it too, for services you want to test with a double. To change the address of the API or the retries, see [Change the address, the retries and the limits](guides.md#change-the-address-the-retries-and-the-limits).
 
 ## 3. Provision a browser and request a handoff
 

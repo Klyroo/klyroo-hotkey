@@ -6,12 +6,13 @@ namespace Klyroo.Hotkey;
 
 /// <summary>Server-side client for the Hotkey HTTP API. The caller owns the supplied HTTP client.</summary>
 /// <remarks>
-/// <para>Every request goes to <c>https://console.hotkey.so/v1/</c> with the API key as a bearer token.</para>
+/// <para>Every request goes to <see cref="HotkeyClientOptions.BaseAddress"/>, by default <c>https://console.hotkey.so/v1/</c>, with the API key as a bearer token.</para>
 /// <para>
-/// Reads (<c>GET</c>) and writes that carry an <c>Idempotency-Key</c> are retried at most twice: after a connection error,
+/// Reads (<c>GET</c>) and writes that carry an <c>Idempotency-Key</c> are retried, at most twice by default (<see cref="HotkeyClientOptions.MaxRetries"/>): after a connection error,
 /// after an HTTP 429, 500, 502, 503 or 504 answer, and after the error code <c>idempotency_key_in_use</c>.
-/// The client waits for the delay Hotkey asks for (<c>Retry-After</c> header or <c>retry_after</c> in the error body), or else 1 then 2 seconds
-/// (250 then 500 milliseconds after a connection error). If Hotkey asks for more than 30 seconds, the client throws
+/// The client waits for the delay Hotkey asks for (<c>Retry-After</c> header or <c>retry_after</c> in the error body), or else up to 1 then 2 seconds
+/// (250 then 500 milliseconds after a connection error), of which a random part is taken so that clients do not retry together.
+/// If Hotkey asks for more than <see cref="HotkeyClientOptions.MaxRetryDelay"/>, by default 30 seconds, the client throws
 /// <see cref="HotkeyException"/> at once with <see cref="HotkeyException.RetryAfter"/> set. Deletes and <see cref="CreateEmbedAsync"/> are sent once.
 /// </para>
 /// <para>
@@ -21,12 +22,12 @@ namespace Klyroo.Hotkey;
 /// and <see cref="OperationCanceledException"/> when it is cancelled.
 /// </para>
 /// </remarks>
-public sealed partial class HotkeyClient
+public sealed partial class HotkeyClient : IHotkeyClient
 {
     /// <summary>Reads the account that owns the API key, with its workspace (<c>GET /v1/account</c>).</summary>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The account.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyAccount> GetAccountAsync(CancellationToken cancellationToken = default) =>
@@ -35,7 +36,7 @@ public sealed partial class HotkeyClient
     /// <summary>Reads the workspace settings, plan and allowed embed origins (<c>GET /v1/workspace</c>).</summary>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The workspace.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyWorkspace> GetWorkspaceAsync(CancellationToken cancellationToken = default) =>
@@ -63,7 +64,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of browsers.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -105,7 +106,7 @@ public sealed partial class HotkeyClient
     /// <param name="browserId">The ID of the browser.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The browser.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -216,7 +217,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of tabs.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
@@ -256,7 +257,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of asks.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -267,7 +268,7 @@ public sealed partial class HotkeyClient
     /// <param name="askId">The ID of the ask.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The ask.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="askId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -307,7 +308,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of saved sign-ins.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
@@ -350,7 +351,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of embeds.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
@@ -362,7 +363,7 @@ public sealed partial class HotkeyClient
     /// <param name="embedId">The ID of the embed.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The embed.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="embedId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -385,7 +386,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of downloads.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
@@ -397,7 +398,7 @@ public sealed partial class HotkeyClient
     /// <param name="downloadId">The ID of the download.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The download.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="downloadId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -467,7 +468,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of events.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -484,7 +485,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of usage rows, with the totals and the period.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -533,7 +534,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of agent keys.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -590,7 +591,7 @@ public sealed partial class HotkeyClient
     /// <param name="after">The cursor of the previous page (<see cref="HotkeyPage{T}.NextCursor"/>), sent as <c>starting_after</c>. When null, the first page is read.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>One page of webhook endpoints.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="limit"/> is outside 1 to 100.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
@@ -601,7 +602,7 @@ public sealed partial class HotkeyClient
     /// <param name="endpointId">The ID of the webhook endpoint.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>The webhook endpoint.</returns>
-    /// <remarks>Retried up to twice on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
+    /// <remarks>Retried, up to twice by default, on a connection error or an HTTP 429, 500, 502, 503 or 504 answer.</remarks>
     /// <exception cref="ArgumentException"><paramref name="endpointId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>

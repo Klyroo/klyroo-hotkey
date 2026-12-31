@@ -17,6 +17,9 @@ Use `Klyroo.Hotkey` whenever a .NET 11 backend, worker, or ASP.NET Core / Blazor
   ```
   `AddKlyrooHotkey` configures a hardened `SocketsHttpHandler` (`AllowAutoRedirect = false`, `UseCookies = false`, `AutomaticDecompression = DecompressionMethods.All` including `.NET 11` Zstandard).
 
+  To change the settings, pass a second function: `AddKlyrooHotkey(getApiKey, (sp, options) => options.MaxRetries = 4)`. `HotkeyClientOptions` has `BaseAddress` (HTTPS, or HTTP on this machine only), `AllowInsecureBaseAddress`, `MaxRetries`, `MaxRetryDelay`, `MaxResponseBytes` and `TimeProvider`.
+- **Interface**: inject `IHotkeyClient` in services that need a test double. It has every operation of `HotkeyClient`.
+
 ## Core APIs
 
 - **`HotkeyClient`**:

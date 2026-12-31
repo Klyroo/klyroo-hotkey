@@ -11,21 +11,42 @@ public sealed partial class HotkeyClient
 {
     private const int MaxErrorBodyBytes = 64 * 1024;
     private const int CopyBufferBytes = 80 * 1024;
-    private static readonly Uri Api = new("https://console.hotkey.so/v1/");
+    internal static readonly Uri DefaultBaseAddress = new("https://console.hotkey.so/v1/");
 
     private readonly HttpClient _http;
     private readonly AuthenticationHeaderValue _authorization;
-    private long _maxResponseBytes = 16 * 1024 * 1024;
+    private readonly Uri _baseAddress;
+    private readonly int _maxRetries;
+    private readonly TimeSpan _maxRetryDelay;
+    private readonly TimeProvider _time;
+    private long _maxResponseBytes;
 
-    /// <summary>Creates a client that sends its requests through <paramref name="http"/>.</summary>
-    /// <param name="http">The HTTP client to send requests with. The caller owns it: <see cref="HotkeyClient"/> does not dispose it. Use <see cref="HotkeyServiceCollectionExtensions.AddKlyrooHotkey"/> to get one configured for Hotkey.</param>
+    /// <summary>Creates a client that sends its requests through <paramref name="http"/>, with the default settings.</summary>
+    /// <param name="http">The HTTP client to send requests with. The caller owns it: <see cref="HotkeyClient"/> does not dispose it. Use <see cref="HotkeyServiceCollectionExtensions.AddKlyrooHotkey(Microsoft.Extensions.DependencyInjection.IServiceCollection, Func{IServiceProvider, string})"/> to get one configured for Hotkey.</param>
     /// <param name="apiKey">The workspace or browser-scoped API key, sent as <c>Authorization: Bearer</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="http"/> or <paramref name="apiKey"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="apiKey"/> is blank or contains a character that is not printable ASCII.</exception>
     public HotkeyClient(HttpClient http, string apiKey)
+        : this(http, apiKey, new HotkeyClientOptions())
+    {
+    }
+
+    /// <summary>Creates a client that sends its requests through <paramref name="http"/>, with your settings.</summary>
+    /// <param name="http">The HTTP client to send requests with. The caller owns it: <see cref="HotkeyClient"/> does not dispose it. Its own <see cref="HttpClient.BaseAddress"/> is not used.</param>
+    /// <param name="apiKey">The workspace or browser-scoped API key, sent as <c>Authorization: Bearer</c>.</param>
+    /// <param name="options">The address of the API, the retries, the clock and the size limit. The values are copied.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="http"/>, <paramref name="apiKey"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="apiKey"/> is blank or contains a character that is not printable ASCII, or <see cref="HotkeyClientOptions.BaseAddress"/> is not an address the key may be sent to.</exception>
+    public HotkeyClient(HttpClient http, string apiKey, HotkeyClientOptions options)
     {
         ArgumentNullException.ThrowIfNull(http);
         ValidateHeaderToken(apiKey, nameof(apiKey));
+        ArgumentNullException.ThrowIfNull(options);
+        _baseAddress = CheckBaseAddress(options.BaseAddress, options.AllowInsecureBaseAddress);
+        _maxRetries = options.MaxRetries;
+        _maxRetryDelay = options.MaxRetryDelay;
+        _maxResponseBytes = options.MaxResponseBytes;
+        _time = options.TimeProvider;
         _http = http;
         _authorization = new AuthenticationHeaderValue("Bearer", apiKey);
     }
@@ -47,6 +68,17 @@ public sealed partial class HotkeyClient
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             _maxResponseBytes = value;
         }
+    }
+
+    private static Uri CheckBaseAddress(Uri? address, bool allowInsecure)
+    {
+        if (address is not { IsAbsoluteUri: true } || (address.Scheme != "https" && address.Scheme != "http")
+            || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0)
+            throw new ArgumentException("The base address must be an absolute HTTPS address without credentials, query or fragment.", "options");
+        if (address.Scheme == "http" && !address.IsLoopback && !allowInsecure)
+            throw new ArgumentException("The base address would send the API key over plain HTTP. Use HTTPS, or set AllowInsecureBaseAddress.", "options");
+        // Without a final slash, the last segment would be replaced by the path of the request.
+        return address.AbsolutePath.EndsWith('/') ? address : new Uri(address.AbsoluteUri + "/");
     }
 
     private static byte[] Serialize<TBody>(TBody body, JsonTypeInfo<TBody> bodyTypeInfo) =>
@@ -235,7 +267,7 @@ public sealed partial class HotkeyClient
         var mayRetry = method == HttpMethod.Get || idempotencyKey is not null;
         for (var attempt = 0; ; attempt++)
         {
-            using var request = new HttpRequestMessage(method, new Uri(Api, path));
+            using var request = new HttpRequestMessage(method, new Uri(_baseAddress, path));
             request.Headers.Authorization = _authorization;
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
             if (idempotencyKey is not null)
@@ -251,10 +283,10 @@ public sealed partial class HotkeyClient
             {
                 response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
             }
-            catch (HttpRequestException error) when (mayRetry && attempt < 2 &&
+            catch (HttpRequestException error) when (mayRetry && attempt < _maxRetries &&
                 error.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.ResponseEnded)
             {
-                await Task.Delay(TimeSpan.FromMilliseconds(250 * (attempt + 1)), cancellationToken).ConfigureAwait(false);
+                await Task.Delay(Backoff(TimeSpan.FromMilliseconds(250), attempt), _time, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -267,18 +299,25 @@ public sealed partial class HotkeyClient
 
             var retryable = (int)errorResponse.StatusCode! is 429 or 500 or 502 or 503 or 504
                 || errorResponse.Code == "idempotency_key_in_use";
-            var delay = errorResponse.RetryAfter ?? TimeSpan.FromSeconds(attempt + 1);
-            if (!mayRetry || attempt >= 2 || !retryable || delay > TimeSpan.FromSeconds(30))
+            var delay = errorResponse.RetryAfter ?? Backoff(TimeSpan.FromSeconds(1), attempt);
+            if (!mayRetry || attempt >= _maxRetries || !retryable || delay > _maxRetryDelay)
                 throw errorResponse;
-            await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(delay, _time, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task<HotkeyException> ReadErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    // Doubles at each attempt, then takes a random part of 50 to 100 percent, so that clients that failed together do not come back together.
+    private TimeSpan Backoff(TimeSpan first, int attempt)
+    {
+        var delay = first * (1 << attempt);
+        return (delay < _maxRetryDelay ? delay : _maxRetryDelay) * (0.5 + Random.Shared.NextDouble() / 2);
+    }
+
+    private async Task<HotkeyException> ReadErrorAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var retryAfter = response.Headers.RetryAfter?.Delta;
         if (response.Headers.RetryAfter?.Date is { } date)
-            retryAfter = date - DateTimeOffset.UtcNow;
+            retryAfter = date - _time.GetUtcNow();
 
         string? requestId = response.Headers.TryGetValues("Request-Id", out var values) ? values.FirstOrDefault() : null;
         string? code = null;

@@ -35,7 +35,11 @@ Call `RenewAskLinkAsync(askId, idempotencyKey)` to issue a new expiring link and
 
 **A call failed with HTTP 429 and was not retried**
 
-`HotkeyClient` retries safe reads and idempotent writes up to twice when the retry delay is 30 seconds or less. If Hotkey asks for a longer delay, `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` set so your application or background queue can reschedule without tying up a request thread.
+`HotkeyClient` retries safe reads and idempotent writes up to twice when the retry delay is 30 seconds or less (`HotkeyClientOptions.MaxRetries` and `MaxRetryDelay`). If Hotkey asks for a longer delay, `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` set so your application or background queue can reschedule without tying up a request thread.
+
+**Creating the client throws `ArgumentException` ("The base address would send the API key over plain HTTP")**
+
+`HotkeyClientOptions.BaseAddress` is an `http://` address of another machine, so anyone on the path could read the key. Use HTTPS. If something else encrypts that traffic, set `AllowInsecureBaseAddress = true`.
 
 ## Known limitations
 

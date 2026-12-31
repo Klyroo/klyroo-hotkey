@@ -12,6 +12,7 @@ Task-oriented recipes for managing cloud browser profiles, human handoffs, live 
 - [Stream browser downloads and usage exports](#stream-browser-downloads-and-usage-exports)
 - [Read a list page by page](#read-a-list-page-by-page)
 - [Issue and revoke browser-scoped agent keys](#issue-and-revoke-browser-scoped-agent-keys)
+- [Change the address, the retries and the limits](#change-the-address-the-retries-and-the-limits)
 - [Handle rate limits and transient errors](#handle-rate-limits-and-transient-errors)
 - [Test workflows without network calls](#test-workflows-without-network-calls)
 
@@ -318,6 +319,38 @@ var scopedKey = await hotkey.CreateBrowserAgentKeyAsync(
 await hotkey.RevokeAgentKeyAsync(scopedKey.Id, cancellationToken);
 ```
 
+## Change the address, the retries and the limits
+
+Goal: send the requests through a gateway or to a local stand-in, and fit the retries to the job.
+
+`AddKlyrooHotkey` takes a second function that changes the `HotkeyClientOptions`. It receives the service provider, so it can read your configuration:
+
+```csharp
+builder.Services.AddKlyrooHotkey(
+    services => services.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]
+        ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey."),
+    (services, options) =>
+    {
+        if (services.GetRequiredService<IConfiguration>()["Hotkey:BaseAddress"] is { Length: > 0 } address)
+            options.BaseAddress = new Uri(address);
+        options.MaxRetries = 4;
+        options.MaxRetryDelay = TimeSpan.FromMinutes(1);
+    });
+```
+
+Without dependency injection, pass the options to the constructor: `new HotkeyClient(http, apiKey, new HotkeyClientOptions { MaxRetries = 0 })`.
+
+| Option | Default | What it does |
+| :--- | :--- | :--- |
+| `BaseAddress` | `https://console.hotkey.so/v1/` | The root of the API. It must use HTTPS, except on this machine (`localhost`, `127.0.0.1`, `[::1]`). |
+| `AllowInsecureBaseAddress` | `false` | Accepts plain HTTP to another machine. The API key then travels unencrypted, so set it only where something else encrypts the traffic. |
+| `MaxRetries` | 2 | How many times a request that is safe to repeat is sent again, from 0 to 10. Deletes and `CreateEmbedAsync` are always sent once. |
+| `MaxRetryDelay` | 30 seconds | The longest wait before a retry. If Hotkey asks for more, the call throws with `HotkeyException.RetryAfter`. |
+| `MaxResponseBytes` | 16 MiB | The largest JSON answer that is read. |
+| `TimeProvider` | `TimeProvider.System` | The clock of the delays, for your tests. |
+
+The address is checked when the client is created, and the values are copied: a later change of the options has no effect. If you add a retry handler of your own to the HTTP client, set `MaxRetries` to 0, or both retry.
+
 ## Handle rate limits and transient errors
 
 Goal: distinguish short transient faults (which `HotkeyClient` retries automatically) from longer rate limits or domain conflicts that your job queue should handle.
@@ -329,7 +362,7 @@ try
 }
 catch (HotkeyException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests && ex.RetryAfter is { } wait)
 {
-    // Hotkey asked for > 30s; reschedule in your background queue instead of blocking the request thread.
+    // Hotkey asked for more than MaxRetryDelay (30s); reschedule in your background queue instead of blocking the request thread.
     await jobQueue.ScheduleRetryAsync(jobId, delay: wait, cancellationToken);
 }
 catch (HotkeyException ex)
@@ -369,3 +402,25 @@ var sig = "t=1800000000,v1=" + Convert.ToHexStringLower(HMACSHA256.HashData("whs
 var verified = HotkeyWebhook.VerifyAndRead(rawBody, sig, "whsec_test", now);
 Assert.Equal("evt_1", verified?.Id);
 ```
+
+To test a service of yours rather than the HTTP exchange, let it depend on `IHotkeyClient`. `AddKlyrooHotkey` registers it next to `HotkeyClient`, with the same operations:
+
+```csharp
+public sealed class HandoffService(IHotkeyClient hotkey)
+{
+    public async Task<bool> NeedsAttentionAsync(string browserId, CancellationToken cancellationToken) =>
+        (await hotkey.GetBrowserAsync(browserId, cancellationToken)).WaitingAsks > 0;
+}
+```
+
+A mocking library then gives the answers. With [NSubstitute](https://nsubstitute.github.io/):
+
+```csharp
+var hotkey = Substitute.For<IHotkeyClient>();
+hotkey.GetBrowserAsync("brw_1", Arg.Any<CancellationToken>())
+    .Returns(new HotkeyBrowser("brw_1", "Ada", "user_1", "awake", "idle", WaitingAsks: 1, null, null, null));
+
+Assert.True(await new HandoffService(hotkey).NeedsAttentionAsync("brw_1", CancellationToken.None));
+```
+
+The interface gains a member each time the client gains an operation, so a class that implements it by hand can need a change after an update. In a test of the whole app, register your own `IHotkeyClient`: `AddKlyrooHotkey` keeps a registration that is already there.

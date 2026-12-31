@@ -4,7 +4,7 @@ How `Klyroo.Hotkey` separates server-side credentials from user sessions, models
 
 ## Server-side architecture and security boundary
 
-Hotkey hosts persistent cloud browsers behind an HTTPS API (`https://console.hotkey.so/v1/`). Unlike the Blazor/MAUI UI libraries in Klyroo, `Klyroo.Hotkey` is strictly a **server-side** library because every operation requires secret credentials (a bearer API key or a webhook signing secret):
+Hotkey hosts persistent cloud browsers behind an HTTPS API (`https://console.hotkey.so/v1/`, or the `HotkeyClientOptions.BaseAddress` you set). Unlike the Blazor/MAUI UI libraries in Klyroo, `Klyroo.Hotkey` is strictly a **server-side** library because every operation requires secret credentials (a bearer API key or a webhook signing secret):
 
 ```text
   Blazor / MAUI client (authenticated user)
@@ -43,6 +43,8 @@ Keeping the workspace key out of worker processes limits blast radius if a singl
 
 `HotkeyClient` serializes each JSON request body to UTF-8 bytes **once** before entering the retry loop, because Hotkey compares exact payload bytes when an `Idempotency-Key` is replayed.
 
+The table shows the defaults. `HotkeyClientOptions` changes the number of retries and the longest delay, never which operations are retried.
+
 | Operation class | Automatic retries | Retry triggers | Max delay waited |
 | :--- | :--- | :--- | :--- |
 | Safe reads (`GET`) | Up to 2 retries | `ConnectionError`, `ResponseEnded`, HTTP `429`, `500`, `502`, `503`, `504` | 30 seconds |
@@ -50,8 +52,8 @@ Keeping the workspace key out of worker processes limits blast radius if a singl
 | `CreateEmbedAsync` | **0 retries** (sent once) | None — each call mints a fresh embed token | — |
 | `DELETE` calls (`DeleteBrowserAsync`, `RevokeEmbedAsync`, `RevokeAgentKeyAsync`, etc.) | **0 retries** (sent once) | None | — |
 
-- **Backoff calculation:** `HotkeyClient` respects the HTTP `Retry-After` header (delta or date) first, then the JSON error's `retry_after` field, falling back to linear backoff (`1s`, `2s`; `250ms`, `500ms` for connection drops).
-- **30-second ceiling:** If Hotkey asks to wait longer than 30 seconds, `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` populated so your web request thread is never stalled and a durable queue can reschedule the job.
+- **Backoff calculation:** `HotkeyClient` respects the HTTP `Retry-After` header (delta or date) first, then the JSON error's `retry_after` field, and waits exactly that long. Without either, the delay doubles at each attempt (`1s`, `2s`, then `4s` and so on if you raise `MaxRetries`; `250ms`, `500ms` for connection drops), and the client waits a random 50 to 100 percent of it, so that workers that failed together do not come back together.
+- **30-second ceiling:** If Hotkey asks to wait longer than `MaxRetryDelay` (30 seconds by default), `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` populated so your web request thread is never stalled and a durable queue can reschedule the job.
 - **Conflict recovery (`GetOrCreateBrowserAsync`):** Catches `409 Conflict` when `Code == "browser_exists"` and `ExistingBrowserId` is present, fetches that browser, and confirms `existing.ExternalId == settings.ExternalId` before returning it.
 
 ## Signed webhook verification
@@ -68,6 +70,7 @@ Because verification hashes the exact transmitted bytes, parsing and re-serializ
 ## Transport hardening and credential hygiene
 
 - **Header injection protection:** Both `apiKey` and caller-supplied `idempotencyKey` are validated to reject whitespace, ASCII control characters (`\r`, `\n`, `< 0x21`, `0x7f`) and any character outside ASCII.
+- **No key over plain HTTP:** `BaseAddress` must use HTTPS. HTTP is accepted for this machine only, or with `AllowInsecureBaseAddress = true`. The address is checked once, when the client is created, and copied.
 - **Resource ID validation:** Every resource identifier (`browserId`, `askId`, `embedId`, `downloadId`, `keyId`, `endpointId`, `signInId`) is validated to contain only ASCII letters, digits, `_` and `-` before building request paths, eliminating path traversal or query smuggling.
 - **Bounded error responses:** Error bodies are read with a 64 KiB cap (`MaxErrorBodyBytes`) so a misbehaving proxy returning a large HTML page cannot exhaust backend memory.
 - **Bounded JSON responses:** Successful JSON bodies are read up to `HotkeyClient.MaxResponseBytes` (16 MiB by default). The client checks `Content-Length` before reading, and counts the bytes as it reads a chunked or decompressed body. A larger body throws `InvalidDataException`. Downloads and CSV exports are streamed and are not limited.
@@ -83,6 +86,6 @@ All request and response types are serialized through a compile-time `System.Tex
 
 - **Server-side only, outside `Klyroo.Stack`.** Keeping `Klyroo.Hotkey` as an independently versioned server-side package avoids pulling API-credential workflows into browser or mobile clients and adds zero overhead to apps that do not need cloud browsers. The cost is one extra package reference and registration call when you adopt it.
 - **Sealed classes for secret-bearing payloads.** Avoiding `record` on `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` prevents accidental secret disclosure in logs. The trade-off is no compiler-synthesized value equality on those four types.
-- **Bounded retries with a 30-second ceiling.** Retrying up to twice for short delays absorbs brief transient faults without tying up ASP.NET Core request threads on long rate limits.
+- **Bounded retries with a 30-second ceiling by default.** Retrying up to twice for short delays absorbs brief transient faults without tying up ASP.NET Core request threads on long rate limits.
 - **No automatic retry on `CreateEmbedAsync`.** Minting an embed creates a new token per request, so blind retries could issue untracked live-view tokens.
 - **Raw-byte HMAC verification before JSON parsing.** Hashing the exact HTTP body bytes avoids JSON canonicalization mismatches and blocks unauthenticated payloads before deserialization. The trade-off is buffering the request body stream in your webhook endpoint.

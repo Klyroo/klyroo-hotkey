@@ -17,7 +17,7 @@ A server-side .NET 10 and .NET 11 client for [Hotkey](https://docs.hotkey.so/). 
 The Hotkey HTTP API is small, but calling it from a backend means getting retries, idempotency, webhook signatures and credential handling right on every call, and `HotkeyClient` and `HotkeyWebhook` take care of that part:
 
 - **Provisioning survives retries and races.** `GetOrCreateBrowserAsync` keys a browser to your user ID (`ExternalId`), and on a `409 browser_exists` it fetches the existing browser and checks that its `ExternalId` matches before returning it, so two concurrent sign-ups get one browser and a conflict never links the wrong user.
-- **Retries cannot apply a write twice.** Each request body is serialized once, and creates and updates carry an `Idempotency-Key` (yours, or one generated for the call), so a retried request replays the same bytes. Reads and those writes are retried at most twice on connection errors and on `429`, `500`, `502`, `503` and `504` answers; `Retry-After` delays up to 30 seconds are honored, and a longer delay is returned in `HotkeyException.RetryAfter` for your job queue to reschedule.
+- **Retries cannot apply a write twice.** Each request body is serialized once, and creates and updates carry an `Idempotency-Key` (yours, or one generated for the call), so a retried request replays the same bytes. Reads and those writes are retried, at most twice by default, on connection errors and on `429`, `500`, `502`, `503` and `504` answers; `Retry-After` delays up to 30 seconds are honored, other delays have a random part so that workers do not retry together, and a longer delay is returned in `HotkeyException.RetryAfter` for your job queue to reschedule.
 - **Webhooks are checked before they are parsed.** `HotkeyWebhook.VerifyAndRead` computes HMAC-SHA256 over the raw bytes, compares it in constant time and rejects timestamps more than five minutes away, so a forged, altered or replayed delivery returns `null` and never reaches your JSON binder.
 - **Inputs are validated before they become a URL or a header.** Resource IDs may only contain ASCII letters, digits, `_` and `-`, API keys and idempotency keys with whitespace, control characters or non-ASCII characters are refused, and ask and webhook URLs are checked for scheme and embedded credentials, so a value that came from a user cannot rewrite the request path or add a header.
 - **Secrets stay out of your logs.** `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` are classes rather than records, so their generated `ToString()` does not print the handoff link, the embed token or the key and endpoint secrets.
@@ -49,7 +49,7 @@ The [playground](https://klyroo.xyz/playground/hotkey/) runs the real `HotkeyCli
 
 | Package | Description |
 | :--- | :--- |
-| `Klyroo.Hotkey` | Server-side .NET 10 and .NET 11 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only. |
+| `Klyroo.Hotkey` | Server-side .NET 10 and .NET 11 client (`HotkeyClient`, `IHotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only. |
 
 ## Build and install
 
@@ -113,7 +113,7 @@ Browser execution and session storage are provided by Hotkey. Site permissions, 
 
 Pass the raw request bytes and the `Hotkey-Signature` header to `HotkeyWebhook.VerifyAndRead` before JSON parsing. Reject a null result. The verifier checks HMAC-SHA256 and a five-minute window, and accepts the delivery when any of the header's `v1` signatures matches. To rotate the secret, pass the old and the new secret together during the switch. Deduplicate using the authenticated event's `Id` in your durable queue or database, then return 2xx once you have recorded it. The API key and the endpoint's webhook secret are separate credentials. See the [delivery contract](https://docs.hotkey.so/webhooks).
 
-The client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. Embed creation is sent once because every call mints a new token. `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` write a file that is complete or absent. Copies to a stream leave it open, and undo a failed copy if the stream can seek.
+By default, the client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. `HotkeyClientOptions` changes both limits, the [address of the API](docs/guides.md#change-the-address-the-retries-and-the-limits) and the clock. Embed creation is sent once because every call mints a new token. `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` write a file that is complete or absent. Copies to a stream leave it open, and undo a failed copy if the stream can seek.
 
 ## Documentation
 

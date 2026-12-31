@@ -44,3 +44,19 @@ internal sealed class InterruptedStream(byte[] data, Action? beforeEnd = null) :
         }
     }
 }
+
+/// <summary>A clock that stands still, ends every delay at once and records its length.</summary>
+internal sealed class InstantTime : TimeProvider
+{
+    public List<TimeSpan> Delays { get; } = [];
+
+    public DateTimeOffset Now { get; init; } = new(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => Now;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        lock (Delays) Delays.Add(dueTime);
+        return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+    }
+}

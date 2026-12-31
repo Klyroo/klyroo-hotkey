@@ -25,7 +25,7 @@ public sealed class HotkeyException : HttpRequestException
     public string? RequestId { get; }
 
     /// <summary>Gets the delay Hotkey asked for before a retry, from the <c>Retry-After</c> header or the body (<c>error.retry_after</c>), or null. Never negative.</summary>
-    /// <remarks>The client retries delays of up to 30 seconds itself. A longer delay is returned here so a job queue can reschedule the work.</remarks>
+    /// <remarks>The client waits for delays of up to <see cref="HotkeyClientOptions.MaxRetryDelay"/> itself, 30 seconds by default. A longer delay is returned here so a job queue can reschedule the work.</remarks>
     public TimeSpan? RetryAfter { get; }
 
     /// <summary>Gets the ID of the existing browser sent with a <c>409 browser_exists</c> conflict (<c>error.browser</c>), or null.</summary>
