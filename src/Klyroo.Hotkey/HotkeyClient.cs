@@ -262,7 +262,7 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeyAsk>> ListAsksAsync(string? browserId = null, string? status = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync("asks", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAsk, cancellationToken, ("browser", browserId), ("status", status));
+        ListAsync("asks", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAsk, cancellationToken, [("browser", browserId), ("status", status)]);
 
     /// <summary>Reads one ask (<c>GET /v1/asks/{id}</c>).</summary>
     /// <param name="askId">The ID of the ask.</param>
@@ -473,7 +473,7 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeyEvent>> ListEventsAsync(string? browserId = null, string? type = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync("events", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEvent, cancellationToken, ("browser", browserId), ("type", type));
+        ListAsync("events", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEvent, cancellationToken, [("browser", browserId), ("type", type)]);
 
     /// <summary>Reads one page of usage metrics (<c>GET /v1/usage</c>).</summary>
     /// <param name="from">Sent as the <c>from</c> query parameter, formatted <c>yyyy-MM-dd</c>. When null, it is not sent.</param>
@@ -539,7 +539,7 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeyAgentKey>> ListAgentKeysAsync(string? browserId = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
-        ListAsync("agent_keys", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAgentKey, cancellationToken, ("browser", browserId));
+        ListAsync("agent_keys", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAgentKey, cancellationToken, [("browser", browserId)]);
 
     /// <summary>Creates an API key scoped to one browser (<c>POST /v1/agent_keys</c>).</summary>
     /// <param name="browserId">The ID of the browser the key is scoped to.</param>

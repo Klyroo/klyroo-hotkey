@@ -33,6 +33,7 @@ Use `Klyroo.Hotkey` whenever a .NET 11 backend, worker, or ASP.NET Core / Blazor
   - Constant-time HMAC-SHA256 verification over `"{timestamp}.{rawBody}"`, ±300 s replay window, stack-allocated key zeroization, source-generated JSON deserialization (`HotkeyJsonContext`).
   - Accepts the delivery when any `v1` signature of the header matches (at most eight are read). Pass `IReadOnlyList<string> secrets` instead of one secret to accept the old and the new secret during a rotation.
   - Always deduplicate deliveries by the returned `HotkeyEvent.Id`.
+- **`HotkeyDiagnostics`**: `ActivitySourceName` and `MeterName` for OpenTelemetry (`AddSource`, `AddMeter`). The client also logs to `ILogger<HotkeyClient>`. No secret, identifier or content is recorded.
 
 ## Security Rules
 

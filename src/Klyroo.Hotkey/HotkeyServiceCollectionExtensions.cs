@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace Klyroo.Hotkey;
 
@@ -48,7 +49,7 @@ public static class HotkeyServiceCollectionExtensions
             {
                 var options = new HotkeyClientOptions();
                 configure(provider, options);
-                return new HotkeyClient(http, getApiKey(provider), options);
+                return new HotkeyClient(http, getApiKey(provider), options, provider.GetService<ILogger<HotkeyClient>>());
             });
     }
 }

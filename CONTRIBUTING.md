@@ -48,7 +48,7 @@ For anything larger than a bug fix (a new operation, a new parameter, a change o
 
 ```mermaid
 flowchart LR
-    MEH["Microsoft.Extensions.Http<br/>(NuGet)"] --> H["Klyroo.Hotkey<br/>HotkeyClient, HotkeyWebhook, contracts"]
+    MEH["Microsoft.Extensions.Http<br/>and Logging.Abstractions<br/>(NuGet)"] --> H["Klyroo.Hotkey<br/>HotkeyClient, HotkeyWebhook, contracts"]
     H --> T["Klyroo.Hotkey.Tests<br/>xUnit v3"]
     H --> PG["Klyroo.Playground<br/>(klyroo-stack)"]
     H --> SC["Klyroo.Stack.Site.Client<br/>(klyroo-stack)"]
@@ -62,13 +62,14 @@ flowchart LR
 | `src/Klyroo.Hotkey/HotkeyClient.Transport.cs` | The HTTP side: the base address, the bearer and `Idempotency-Key` headers, the retry loop, error reading (bounded to 64 KiB), query strings, paging and the resource ID and header token checks. |
 | `src/Klyroo.Hotkey/IHotkeyClient.cs` | The same operations as an interface, for DI and test doubles. A new public operation must be added here: a test compares the two. |
 | `src/Klyroo.Hotkey/HotkeyClientOptions.cs` | The base address, the retries, the clock and the size limit, with their checks. |
+| `src/Klyroo.Hotkey/HotkeyDiagnostics.cs` | The activity source, the meter and the log messages. A new tag must not hold a secret, an identifier or content: `HotkeyDiagnosticsTests.cs` checks it. |
 | `src/Klyroo.Hotkey/HotkeyDownloadStream.cs` | The stream of an opened download, with its metadata. |
 | `src/Klyroo.Hotkey/Contracts.cs` | The request and response models. Types that carry a link, a token or a secret are classes rather than records, so their `ToString()` does not print it. |
 | `src/Klyroo.Hotkey/HotkeyJsonContext.cs` | The source-generated `System.Text.Json` context (snake_case names, nulls omitted). A new contract type must be added here. |
 | `src/Klyroo.Hotkey/HotkeyWebhook.cs` | `VerifyAndRead`: the HMAC-SHA256 check of the raw body, the five-minute window and the parsing of the event. |
 | `src/Klyroo.Hotkey/HotkeyServiceCollectionExtensions.cs` | `AddKlyrooHotkey`: the named `HttpClient`, its `SocketsHttpHandler` settings and the typed client. |
 | `src/Klyroo.Hotkey/HotkeyException.cs` | The error type, with the Hotkey error code, request ID, retry delay and existing browser ID. |
-| `tests/Klyroo.Hotkey.Tests` | `HotkeyTests.cs` (registration, retries, conflicts, paging, downloads, webhooks), `HotkeySecurityTests.cs` (header injection, path injection, bounded error bodies, webhook replay and tampering), `HotkeyDownloadTests.cs` (interrupted copies, files, opened streams) and `HotkeyOptionsTests.cs` (address, retries, registration). `TestSupport.cs` has the fake handler to reuse. |
+| `tests/Klyroo.Hotkey.Tests` | `HotkeyTests.cs` (registration, retries, conflicts, paging, downloads, webhooks), `HotkeySecurityTests.cs` (header injection, path injection, bounded error bodies, webhook replay and tampering), `HotkeyDownloadTests.cs` (interrupted copies, files, opened streams), `HotkeyOptionsTests.cs` (address, retries, registration) and `HotkeyDiagnosticsTests.cs` (traces, metrics, logs and what they must not hold). `TestSupport.cs` has the fake handler to reuse. |
 | `examples/HandoffExample` | A console app that runs a handoff from end to end against simulated answers, with no key. CI runs it. |
 | `skills/klyroo-hotkey/SKILL.md` | The skill file that tells AI coding agents how to use the package. |
 | `assets/hotkey.png` | The package icon, packed into the `.nupkg`. |

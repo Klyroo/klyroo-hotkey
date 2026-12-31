@@ -14,6 +14,7 @@ Task-oriented recipes for managing cloud browser profiles, human handoffs, live 
 - [Issue and revoke browser-scoped agent keys](#issue-and-revoke-browser-scoped-agent-keys)
 - [Change the address, the retries and the limits](#change-the-address-the-retries-and-the-limits)
 - [Handle rate limits and transient errors](#handle-rate-limits-and-transient-errors)
+- [Trace, measure and log the calls](#trace-measure-and-log-the-calls)
 - [Test workflows without network calls](#test-workflows-without-network-calls)
 
 ## Check the account behind a key
@@ -372,6 +373,32 @@ catch (HotkeyException ex)
     throw;
 }
 ```
+
+## Trace, measure and log the calls
+
+Goal: see how long the calls take, how often they are retried and why they fail, without writing a secret to your telemetry.
+
+`HotkeyDiagnostics` has the two names to listen to. With the `OpenTelemetry.Extensions.Hosting` package:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(HotkeyDiagnostics.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(HotkeyDiagnostics.MeterName));
+```
+
+| What | Name | Tags |
+| :--- | :--- | :--- |
+| One activity per operation, with its retries | `Hotkey GetBrowser`, `Hotkey CreateAsk`... | `hotkey.operation`, `http.response.status_code`, `http.request.resend_count`, and on a failure `error.type`, `hotkey.error_code`, `hotkey.request_id` |
+| Histogram, in seconds | `hotkey.client.operation.duration` | `hotkey.operation`, `http.response.status_code`, `error.type` |
+| Counter | `hotkey.client.retries` | `hotkey.operation`, `error.type` |
+
+`error.type` is the HTTP status of a refused request, or the type of the exception. `GetOrCreateBrowserAsync` can show as `CreateBrowser` then `GetBrowser`, `OpenDownloadStreamAsync` as `GetDownload` then `OpenDownloadStream`, and an enumeration shows as one operation per page.
+
+A client from `AddKlyrooHotkey` also writes to the log category `Klyroo.Hotkey.HotkeyClient`: a success at the debug level, a retry at the information level and a failure as a warning. If you create the client yourself, pass an `ILogger<HotkeyClient>` as the last argument of the constructor.
+
+None of the three holds an API key, a link, a token, a user or resource ID, an address, or the content of a request, an answer or an exception message. The request ID is there so that you can give it to Hotkey support. .NET traces and logs the HTTP requests on its own, under `System.Net.Http`: those entries have the path of the request, so they show resource IDs.
+
+If nobody listens, nothing is timed and no activity or tag is created.
 
 ## Test workflows without network calls
 

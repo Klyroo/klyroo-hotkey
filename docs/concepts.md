@@ -77,6 +77,7 @@ Because verification hashes the exact transmitted bytes, parsing and re-serializ
 - **Whole files only:** `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` write a temporary file in the folder of the destination and move it into place once it is on the disk. A body shorter than its `Content-Length` is an error for every download, even when the HTTP handler does not report it.
 - **No redirects or cookies:** `AddKlyrooHotkey` configures `SocketsHttpHandler` with `AllowAutoRedirect = false` (preventing bearer token leakage to a redirect target), `UseCookies = false`, `PooledConnectionLifetime = 2 minutes` (safe DNS rotation), `ConnectTimeout = 10 seconds` and `MaxResponseHeadersLength = 32` KiB.
 - **Secret-safe models:** Types carrying expiring links, embed tokens or secrets (`HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey`, `HotkeyWebhookEndpoint`) are `sealed class` types rather than `record` types, so compiler-generated `ToString()` never prints sensitive fields into structured logs.
+- **Telemetry without content:** The traces, metrics and logs of the client (`HotkeyDiagnostics`) name operations, statuses and error codes. They hold no key, link, identifier, address, body or exception message, and an error code or request ID that does not look like one is dropped. A test runs the operations with a marked value in every argument and answer and checks that none is recorded.
 
 ## Source-generated JSON and NativeAOT
 
