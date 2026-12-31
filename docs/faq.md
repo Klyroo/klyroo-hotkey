@@ -6,12 +6,14 @@ Symptoms, causes and fixes for `HotkeyClient` and `HotkeyWebhook`, followed by k
 
 **`HotkeyWebhook.VerifyAndRead` always returns `null`**
 
-Check these four causes in order:
+Call `TryVerifyAndRead` to get the reason as a `HotkeyWebhookFailure`, or check these four causes in order:
 
 1. **Parsed and re-serialized JSON.** `VerifyAndRead` must receive the exact raw HTTP request bytes before any model binder or JSON parser reads the body.
 2. **Wrong secret.** The Hotkey API key and the webhook endpoint secret are separate credentials. Pass the endpoint's webhook signing secret.
 3. **Missing or wrong header.** Read the `Hotkey-Signature` header (`t=<unix>,v1=<hex>`, with up to eight `v1` entries).
 4. **Clock skew or old delivery.** Timestamps older or newer than 5 minutes (±300 seconds) are rejected.
+
+`VerifyAndReadAsync` also returns `null` for a body larger than its `maxBodyBytes`.
 
 **`CreateBrowserAsync` throws `HotkeyException` with HTTP 409 (`browser_exists`)**
 
@@ -35,13 +37,17 @@ Call `RenewAskLinkAsync(askId, idempotencyKey)` to issue a new expiring link and
 
 **A call failed with HTTP 429 and was not retried**
 
-`HotkeyClient` retries safe reads and idempotent writes up to twice when the retry delay is 30 seconds or less. If Hotkey asks for a longer delay, `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` set so your application or background queue can reschedule without tying up a request thread.
+`HotkeyClient` retries safe reads and idempotent writes up to twice when the retry delay is 30 seconds or less (`HotkeyClientOptions.MaxRetries` and `MaxRetryDelay`). If Hotkey asks for a longer delay, `HotkeyClient` throws `HotkeyException` immediately with `RetryAfter` set so your application or background queue can reschedule without tying up a request thread.
+
+**Creating the client throws `ArgumentException` ("The base address would send the API key over plain HTTP")**
+
+`HotkeyClientOptions.BaseAddress` is an `http://` address of another machine, so anyone on the path could read the key. Use HTTPS. If something else encrypts that traffic, set `AllowInsecureBaseAddress = true`.
 
 ## Known limitations
 
 - **Server-side only.** `Klyroo.Hotkey` cannot be used directly from Blazor WebAssembly or client devices because it requires secret API credentials.
 - **No browser execution inside .NET.** Cloud browser hosting, site permissions, camera/microphone, passkeys, proxy routing and billing are managed by Hotkey itself.
-- **Stream copies are not transactional.** `CopyDownloadToAsync` and `CopyUsageCsvToAsync` leave the destination stream open and can leave partial bytes if the HTTP connection drops mid-stream.
+- **A copy to a stream that cannot seek is not undone.** If the connection drops, `CopyDownloadToAsync` and `CopyUsageCsvToAsync` can leave partial bytes in a network stream. A stream that can seek gets its length and position back, and `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` never leave half a file.
 
 ## Questions
 

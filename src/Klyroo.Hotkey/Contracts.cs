@@ -116,7 +116,7 @@ public sealed class HotkeyAsk
     /// <summary>Gets the browser the person takes over.</summary>
     public required HotkeyBrowserRef Browser { get; init; }
 
-    /// <summary>Gets the state of the ask.</summary>
+    /// <summary>Gets the state of the ask, such as <c>"pending"</c>, <c>"done"</c>, <c>"cancelled"</c> or <c>"expired"</c>.</summary>
     public required string Status { get; init; }
 
     /// <summary>Gets what the person is asked to do, or null.</summary>

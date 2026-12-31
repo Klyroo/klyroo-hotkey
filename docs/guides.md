@@ -6,13 +6,18 @@ Task-oriented recipes for managing cloud browser profiles, human handoffs, live 
 - [Provision and reuse one browser per user](#provision-and-reuse-one-browser-per-user)
 - [Manage browser lifecycle, locale and tabs](#manage-browser-lifecycle-locale-and-tabs)
 - [Request a human handoff, renew links and manage sign-ins](#request-a-human-handoff-renew-links-and-manage-sign-ins)
+- [Wait for the end of a handoff](#wait-for-the-end-of-a-handoff)
 - [Verify and deduplicate signed webhook deliveries](#verify-and-deduplicate-signed-webhook-deliveries)
+- [Know why a delivery is refused](#know-why-a-delivery-is-refused)
+- [Store an event or send it to a queue](#store-an-event-or-send-it-to-a-queue)
 - [Manage webhook endpoints programmatically](#manage-webhook-endpoints-programmatically)
 - [Configure origins and embed a live view](#configure-origins-and-embed-a-live-view)
 - [Stream browser downloads and usage exports](#stream-browser-downloads-and-usage-exports)
 - [Read a list page by page](#read-a-list-page-by-page)
 - [Issue and revoke browser-scoped agent keys](#issue-and-revoke-browser-scoped-agent-keys)
+- [Change the address, the retries and the limits](#change-the-address-the-retries-and-the-limits)
 - [Handle rate limits and transient errors](#handle-rate-limits-and-transient-errors)
+- [Trace, measure and log the calls](#trace-measure-and-log-the-calls)
 - [Test workflows without network calls](#test-workflows-without-network-calls)
 
 ## Check the account behind a key
@@ -129,6 +134,23 @@ foreach (var entry in signIns.Data)
 }
 ```
 
+## Wait for the end of a handoff
+
+Goal: in a console tool, a one-off job or a test, continue when the person has finished.
+
+```csharp
+using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+limit.CancelAfter(TimeSpan.FromMinutes(15));
+
+HotkeyAsk ended = await hotkey.WaitForAskAsync(ask.Id, cancellationToken: limit.Token);
+if (ended.Status != "done")
+    throw new InvalidOperationException($"The handoff ended as {ended.Status}: {ended.Note}");
+```
+
+`WaitForAskAsync` reads the ask every 2 seconds until it is no longer pending, then returns it. Pass a `pollInterval` of one second or more to change the pace. Without a limit, it waits as long as the ask stays open. A cancelled wait leaves the ask open: end it with `CancelAskAsync`.
+
+On a server, prefer the signed webhook below. It holds no request open and survives a restart.
+
 ## Verify and deduplicate signed webhook deliveries
 
 Goal: authenticate incoming Hotkey deliveries before JSON parsing and ensure duplicate deliveries never advance a workflow twice.
@@ -175,6 +197,59 @@ var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secrets)
 ```
 
 A delivery is accepted if any of the secrets produced any of the `v1` signatures in the header.
+
+You do not have to copy the body yourself. `VerifyAndReadAsync` takes the stream, checks the header before it reads anything, and stops at `maxBodyBytes` (1 MiB by default):
+
+```csharp
+var delivery = await HotkeyWebhook.VerifyAndReadAsync(
+    request.Body, request.Headers["Hotkey-Signature"], secret, cancellationToken: cancellationToken);
+```
+
+If you read the body with a `PipeReader`, pass its `ReadOnlySequence<byte>` to `VerifyAndRead`: the segments are hashed and parsed in place.
+
+## Know why a delivery is refused
+
+Goal: tell a wrong secret from a wrong clock when deliveries are refused in production.
+
+`TryVerifyAndRead` makes the same checks as `VerifyAndRead` and also gives a `HotkeyWebhookFailure`:
+
+```csharp
+if (!HotkeyWebhook.TryVerifyAndRead(rawBody, signature, secret, out var delivery, out HotkeyWebhookFailure failure))
+{
+    logger.LogWarning("Hotkey delivery refused: {Failure}", failure);
+    return Results.Unauthorized();
+}
+```
+
+| Value | What to look at |
+| :--- | :--- |
+| `MissingSignature` | The request does not come from Hotkey, or a proxy removed the `Hotkey-Signature` header. |
+| `MalformedSignature` | The header is not `t=<unix seconds>` with one to eight `v1` signatures. |
+| `TimestampOutsideWindow` | The clock of the server is wrong, or an old delivery was sent again. |
+| `SignatureMismatch` | The secret is that of another endpoint, or something changed the body before the check. |
+| `InvalidEvent` | The signature is right, but the body has no event ID or type. |
+
+Log the reason, but answer the same `401` for all of them: the detail would help someone who forges deliveries.
+
+## Store an event or send it to a queue
+
+Goal: keep a verified event, and read it back in a worker, with NativeAOT too.
+
+`HotkeyJsonContext` is the source-generated `System.Text.Json` context of the models:
+
+```csharp
+string json = JsonSerializer.Serialize(delivery, HotkeyJsonContext.Default.HotkeyEvent);
+HotkeyEvent? stored = JsonSerializer.Deserialize(json, HotkeyJsonContext.Default.HotkeyEvent);
+```
+
+`HotkeyJsonContext.Default` uses the snake_case names of the Hotkey API. To return a model from a minimal API published with NativeAOT, add it to the chain of the app, which then uses the names of the app:
+
+```csharp
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Add(HotkeyJsonContext.Default));
+```
+
+The JSON of a `HotkeyAsk`, a `HotkeyEmbed`, a `HotkeyAgentKey` or a `HotkeyWebhookEndpoint` holds its link, token or secret. Do not log it, and send a client only the fields it needs.
 
 ## Manage webhook endpoints programmatically
 
@@ -231,27 +306,29 @@ Goal: copy files captured in a cloud browser (such as generated PDFs or CSV expo
 var downloads = await hotkey.ListDownloadsAsync(browserId, limit: 20, cancellationToken: cancellationToken);
 foreach (var file in downloads.Data)
 {
-    var tempPath = Path.Combine(downloadDir, $"{file.Id}.part");
-    var finalPath = Path.Combine(downloadDir, $"{file.Id}.bin");
-    try
-    {
-        await using (var output = File.Create(tempPath))
-        {
-            await hotkey.CopyDownloadToAsync(file.Id, output, cancellationToken);
-        }
-        File.Move(tempPath, finalPath, overwrite: true);
-    }
-    catch
-    {
-        if (File.Exists(tempPath)) File.Delete(tempPath);
-        throw;
-    }
+    var path = Path.Combine(downloadDir, $"{file.Id}.bin");
+    await hotkey.DownloadToFileAsync(file.Id, path, overwrite: true, cancellationToken);
 }
 ```
 
+`DownloadToFileAsync` never leaves half a file under the final name. It writes a temporary `.part` file in the same folder, flushes it to the disk, then moves it into place in one step. If the connection drops, the disk is full or you cancel, the `.part` file is deleted and a file that was already there keeps its content. Without `overwrite: true`, an existing file throws an `IOException` before any request. The folder must exist.
+
 Each `HotkeyDownload` also gives the original `Name`, the `MediaType`, the `SizeBytes` and when the stored file `Expires`. The name comes from the site the browser visited: show it, but do not build a path from it, which is why the sample names the files after `Id`.
 
-Writing to a `.part` file first protects against interrupted transfers, because `CopyDownloadToAsync` and `CopyUsageCsvToAsync` leave the destination stream open and can leave partial bytes if the connection drops mid-stream.
+To pass a file on without storing it, open it. `OpenDownloadStreamAsync` reads the metadata, then returns a `HotkeyDownloadStream`: a read-only stream over the response, with the metadata in `Download`:
+
+```csharp
+app.MapGet("/files/{downloadId}", async (string downloadId, HotkeyClient hotkey, CancellationToken cancellationToken) =>
+{
+    // Check first that this download belongs to the signed-in user.
+    HotkeyDownloadStream file = await hotkey.OpenDownloadStreamAsync(downloadId, cancellationToken);
+    return Results.Stream(file, "application/octet-stream", fileDownloadName: file.Download.Name);
+});
+```
+
+ASP.NET Core disposes the stream after the answer. Anywhere else, dispose it yourself (`await using`), because it holds a connection.
+
+To write into a stream of your own, such as a blob upload, use `CopyDownloadToAsync` or `CopyUsageCsvToAsync`. They leave the stream open. If the copy fails, a stream that can seek gets back the length and the position it had, so nothing partial is left at its end. A stream that cannot seek, such as a network stream, can keep partial bytes.
 
 To query structured usage metrics or export usage as CSV:
 
@@ -267,9 +344,15 @@ foreach (HotkeyUsage row in usage.Data)
     Console.WriteLine($"{row.ExternalId ?? row.Browser?.Id}: {row.AwakeMinutes} min awake, {row.Asks} asks, {row.DownloadBytes} bytes");
 }
 
-await using var csv = File.Create("usage-november.csv");
-await hotkey.CopyUsageCsvToAsync(csv, from: new DateOnly(2026, 11, 1), to: new DateOnly(2026, 11, 30), cancellationToken: cancellationToken);
+await hotkey.ExportUsageCsvToFileAsync(
+    "usage-november.csv",
+    from: new DateOnly(2026, 11, 1),
+    to: new DateOnly(2026, 11, 30),
+    overwrite: true,
+    cancellationToken: cancellationToken);
 ```
+
+`ExportUsageCsvToFileAsync` writes the file the same way as `DownloadToFileAsync`.
 
 `GetUsageAsync` returns a `HotkeyUsagePage`: the rows, the period (`From` and `To`) and `Total`, the totals as the raw JSON Hotkey returns. A row is about one browser (a `HotkeyBrowserRef`, with its ID, name and external ID), or about one external ID with `groupByExternalId: true`.
 
@@ -277,7 +360,21 @@ await hotkey.CopyUsageCsvToAsync(csv, from: new DateOnly(2026, 11, 1), to: new D
 
 Goal: read a list that is longer than one page.
 
-Every `List...Async` method returns a `HotkeyPage<T>`: the items in `Data`, whether more follow in `HasMore`, and the cursor of the next page in `NextCursor`. A page holds at most 100 items. Pass the cursor as `after`:
+To read all of it, use the `Enumerate...Async` method next to each `List...Async`. It requests the next page when the current one is used up:
+
+```csharp
+await foreach (HotkeyDownload file in hotkey.EnumerateDownloadsAsync(browserId, cancellationToken))
+    Console.WriteLine($"{file.Name}: {file.State}");
+```
+
+There is one for browsers, tabs, asks, saved sign-ins, embeds, downloads, events, agent keys and webhook endpoints. Events come oldest first, so you can go on from the last one you handled. This is also a way to catch up on webhook deliveries you missed:
+
+```csharp
+await foreach (HotkeyEvent item in hotkey.EnumerateEventsAsync(after: lastEventId, cancellationToken: cancellationToken))
+    lastEventId = item.Id; // handle it, then save the ID
+```
+
+To control the pages yourself, for a "next page" button for example, use `List...Async`. It returns a `HotkeyPage<T>`: the items in `Data`, whether more follow in `HasMore`, and the cursor of the next page in `NextCursor`. A page holds at most 100 items. Pass the cursor as `after`:
 
 ```csharp
 string? cursor = null;
@@ -290,7 +387,7 @@ do
 while (cursor is not null);
 ```
 
-`EnumerateBrowsersAsync` does this for browsers. `GetUsageAsync` takes the same `after` and returns the same three members.
+`GetUsageAsync` has no `Enumerate` method, because each page also has totals. It takes the same `after` and returns the same three members.
 
 ## Issue and revoke browser-scoped agent keys
 
@@ -310,6 +407,38 @@ var scopedKey = await hotkey.CreateBrowserAgentKeyAsync(
 await hotkey.RevokeAgentKeyAsync(scopedKey.Id, cancellationToken);
 ```
 
+## Change the address, the retries and the limits
+
+Goal: send the requests through a gateway or to a local stand-in, and fit the retries to the job.
+
+`AddKlyrooHotkey` takes a second function that changes the `HotkeyClientOptions`. It receives the service provider, so it can read your configuration:
+
+```csharp
+builder.Services.AddKlyrooHotkey(
+    services => services.GetRequiredService<IConfiguration>()["Hotkey:ApiKey"]
+        ?? throw new InvalidOperationException("Missing server setting Hotkey:ApiKey."),
+    (services, options) =>
+    {
+        if (services.GetRequiredService<IConfiguration>()["Hotkey:BaseAddress"] is { Length: > 0 } address)
+            options.BaseAddress = new Uri(address);
+        options.MaxRetries = 4;
+        options.MaxRetryDelay = TimeSpan.FromMinutes(1);
+    });
+```
+
+Without dependency injection, pass the options to the constructor: `new HotkeyClient(http, apiKey, new HotkeyClientOptions { MaxRetries = 0 })`.
+
+| Option | Default | What it does |
+| :--- | :--- | :--- |
+| `BaseAddress` | `https://console.hotkey.so/v1/` | The root of the API. It must use HTTPS, except on this machine (`localhost`, `127.0.0.1`, `[::1]`). |
+| `AllowInsecureBaseAddress` | `false` | Accepts plain HTTP to another machine. The API key then travels unencrypted, so set it only where something else encrypts the traffic. |
+| `MaxRetries` | 2 | How many times a request that is safe to repeat is sent again, from 0 to 10. Deletes and `CreateEmbedAsync` are always sent once. |
+| `MaxRetryDelay` | 30 seconds | The longest wait before a retry. If Hotkey asks for more, the call throws with `HotkeyException.RetryAfter`. |
+| `MaxResponseBytes` | 16 MiB | The largest JSON answer that is read. |
+| `TimeProvider` | `TimeProvider.System` | The clock of the delays, for your tests. |
+
+The address is checked when the client is created, and the values are copied: a later change of the options has no effect. If you add a retry handler of your own to the HTTP client, set `MaxRetries` to 0, or both retry.
+
 ## Handle rate limits and transient errors
 
 Goal: distinguish short transient faults (which `HotkeyClient` retries automatically) from longer rate limits or domain conflicts that your job queue should handle.
@@ -321,7 +450,7 @@ try
 }
 catch (HotkeyException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests && ex.RetryAfter is { } wait)
 {
-    // Hotkey asked for > 30s; reschedule in your background queue instead of blocking the request thread.
+    // Hotkey asked for more than MaxRetryDelay (30s); reschedule in your background queue instead of blocking the request thread.
     await jobQueue.ScheduleRetryAsync(jobId, delay: wait, cancellationToken);
 }
 catch (HotkeyException ex)
@@ -331,6 +460,32 @@ catch (HotkeyException ex)
     throw;
 }
 ```
+
+## Trace, measure and log the calls
+
+Goal: see how long the calls take, how often they are retried and why they fail, without writing a secret to your telemetry.
+
+`HotkeyDiagnostics` has the two names to listen to. With the `OpenTelemetry.Extensions.Hosting` package:
+
+```csharp
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing.AddSource(HotkeyDiagnostics.ActivitySourceName))
+    .WithMetrics(metrics => metrics.AddMeter(HotkeyDiagnostics.MeterName));
+```
+
+| What | Name | Tags |
+| :--- | :--- | :--- |
+| One activity per operation, with its retries | `Hotkey GetBrowser`, `Hotkey CreateAsk`... | `hotkey.operation`, `http.response.status_code`, `http.request.resend_count`, and on a failure `error.type`, `hotkey.error_code`, `hotkey.request_id` |
+| Histogram, in seconds | `hotkey.client.operation.duration` | `hotkey.operation`, `http.response.status_code`, `error.type` |
+| Counter | `hotkey.client.retries` | `hotkey.operation`, `error.type` |
+
+`error.type` is the HTTP status of a refused request, or the type of the exception. `GetOrCreateBrowserAsync` can show as `CreateBrowser` then `GetBrowser`, `OpenDownloadStreamAsync` as `GetDownload` then `OpenDownloadStream`, and an enumeration shows as one operation per page.
+
+A client from `AddKlyrooHotkey` also writes to the log category `Klyroo.Hotkey.HotkeyClient`: a success at the debug level, a retry at the information level and a failure as a warning. If you create the client yourself, pass an `ILogger<HotkeyClient>` as the last argument of the constructor.
+
+None of the three holds an API key, a link, a token, a user or resource ID, an address, or the content of a request, an answer or an exception message. The request ID is there so that you can give it to Hotkey support. .NET traces and logs the HTTP requests on its own, under `System.Net.Http`: those entries have the path of the request, so they show resource IDs.
+
+If nobody listens, nothing is timed and no activity or tag is created.
 
 ## Test workflows without network calls
 
@@ -361,3 +516,25 @@ var sig = "t=1800000000,v1=" + Convert.ToHexStringLower(HMACSHA256.HashData("whs
 var verified = HotkeyWebhook.VerifyAndRead(rawBody, sig, "whsec_test", now);
 Assert.Equal("evt_1", verified?.Id);
 ```
+
+To test a service of yours rather than the HTTP exchange, let it depend on `IHotkeyClient`. `AddKlyrooHotkey` registers it next to `HotkeyClient`, with the same operations:
+
+```csharp
+public sealed class HandoffService(IHotkeyClient hotkey)
+{
+    public async Task<bool> NeedsAttentionAsync(string browserId, CancellationToken cancellationToken) =>
+        (await hotkey.GetBrowserAsync(browserId, cancellationToken)).WaitingAsks > 0;
+}
+```
+
+A mocking library then gives the answers. With [NSubstitute](https://nsubstitute.github.io/):
+
+```csharp
+var hotkey = Substitute.For<IHotkeyClient>();
+hotkey.GetBrowserAsync("brw_1", Arg.Any<CancellationToken>())
+    .Returns(new HotkeyBrowser("brw_1", "Ada", "user_1", "awake", "idle", WaitingAsks: 1, null, null, null));
+
+Assert.True(await new HandoffService(hotkey).NeedsAttentionAsync("brw_1", CancellationToken.None));
+```
+
+The interface gains a member each time the client gains an operation, so a class that implements it by hand can need a change after an update. In a test of the whole app, register your own `IHotkeyClient`: `AddKlyrooHotkey` keeps a registration that is already there.

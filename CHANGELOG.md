@@ -8,6 +8,21 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 - Guides to check the account behind a key and to read a list page by page, and a place in a guide for every public type.
 - `examples/HandoffExample`, a program that shows one browser per user, a handoff, its signed webhook and a long rate limit, against simulated answers: no account and no key. CI publishes it with NativeAOT, with the whole library, and runs it.
+- `HotkeyClient.DownloadToFileAsync` and `HotkeyClient.ExportUsageCsvToFileAsync` write a file that is complete or absent: the content goes to a temporary file in the same folder, then is moved into place in one step.
+- `HotkeyClient.OpenDownloadStreamAsync` returns a `HotkeyDownloadStream`, a stream over the response with the metadata of the download.
+- `HotkeyClientOptions`, for a new constructor of `HotkeyClient` and a new overload of `AddKlyrooHotkey`: the address of the API, the number of retries and their longest delay, the clock, and the size limit of an answer. An `http://` address of another machine is refused unless `AllowInsecureBaseAddress` is true, because it would expose the API key.
+- `IHotkeyClient`, with every operation of `HotkeyClient`. `AddKlyrooHotkey` registers it, unless the collection already has one.
+- `HotkeyDiagnostics` names an `ActivitySource` and a `Meter`: one activity per operation, its duration and its retries. The client also logs retries, failures and, at the debug level, successes. None of them holds a key, a link, an identifier or content, and nothing is recorded when nobody listens. The package now references `Microsoft.Extensions.Logging.Abstractions` directly; `Microsoft.Extensions.Http` already brought it.
+- `EnumerateTabsAsync`, `EnumerateAsksAsync`, `EnumerateSignInsAsync`, `EnumerateEmbedsAsync`, `EnumerateDownloadsAsync`, `EnumerateEventsAsync`, `EnumerateAgentKeysAsync` and `EnumerateWebhookEndpointsAsync` read a list to its end. `EnumerateEventsAsync` can start after the last event you handled.
+- `HotkeyClient.WaitForAskAsync` reads an ask until it ends.
+- `HotkeyWebhook.TryVerifyAndRead` says why a delivery is refused, as a `HotkeyWebhookFailure`. `VerifyAndRead` and `TryVerifyAndRead` accept a `ReadOnlySequence<byte>`, and `VerifyAndReadAsync` reads the request stream itself, up to a maximum size.
+- `HotkeyJsonContext` is public, to store or send the models without reflection.
+
+### Changed
+
+- When Hotkey gives no `Retry-After`, the client waits a random 50 to 100 percent of its delay (1 then 2 seconds, or 250 then 500 milliseconds after a lost connection), so that clients that failed together do not retry together.
+- A failed or cancelled `CopyDownloadToAsync` or `CopyUsageCsvToAsync` gives a stream that can seek the length and the position it had before the copy. It used to keep partial bytes.
+- A download or CSV export that ends before its `Content-Length` throws, whatever the HTTP handler. `SocketsHttpHandler` already did.
 
 ## [0.1.0-preview.4]
 

@@ -17,10 +17,11 @@ A server-side .NET 10 and .NET 11 client for [Hotkey](https://docs.hotkey.so/). 
 The Hotkey HTTP API is small, but calling it from a backend means getting retries, idempotency, webhook signatures and credential handling right on every call, and `HotkeyClient` and `HotkeyWebhook` take care of that part:
 
 - **Provisioning survives retries and races.** `GetOrCreateBrowserAsync` keys a browser to your user ID (`ExternalId`), and on a `409 browser_exists` it fetches the existing browser and checks that its `ExternalId` matches before returning it, so two concurrent sign-ups get one browser and a conflict never links the wrong user.
-- **Retries cannot apply a write twice.** Each request body is serialized once, and creates and updates carry an `Idempotency-Key` (yours, or one generated for the call), so a retried request replays the same bytes. Reads and those writes are retried at most twice on connection errors and on `429`, `500`, `502`, `503` and `504` answers; `Retry-After` delays up to 30 seconds are honored, and a longer delay is returned in `HotkeyException.RetryAfter` for your job queue to reschedule.
+- **Retries cannot apply a write twice.** Each request body is serialized once, and creates and updates carry an `Idempotency-Key` (yours, or one generated for the call), so a retried request replays the same bytes. Reads and those writes are retried, at most twice by default, on connection errors and on `429`, `500`, `502`, `503` and `504` answers; `Retry-After` delays up to 30 seconds are honored, other delays have a random part so that workers do not retry together, and a longer delay is returned in `HotkeyException.RetryAfter` for your job queue to reschedule.
 - **Webhooks are checked before they are parsed.** `HotkeyWebhook.VerifyAndRead` computes HMAC-SHA256 over the raw bytes, compares it in constant time and rejects timestamps more than five minutes away, so a forged, altered or replayed delivery returns `null` and never reaches your JSON binder.
 - **Inputs are validated before they become a URL or a header.** Resource IDs may only contain ASCII letters, digits, `_` and `-`, API keys and idempotency keys with whitespace, control characters or non-ASCII characters are refused, and ask and webhook URLs are checked for scheme and embedded credentials, so a value that came from a user cannot rewrite the request path or add a header.
 - **Secrets stay out of your logs.** `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` are classes rather than records, so their generated `ToString()` does not print the handoff link, the embed token or the key and endpoint secrets.
+- **You can see what it does.** `HotkeyDiagnostics` names an `ActivitySource` and a `Meter` for the duration, the retries and the errors of each operation, and the client logs retries and failures. No key, link, identifier or content reaches them, and they cost nothing when nobody listens.
 - **It publishes with NativeAOT.** Every contract goes through a source-generated `System.Text.Json` context, and CI builds the package with the AOT and trimming analyzers, so a worker or minimal API that uses it can be published with `PublishAot`.
 
 The [playground](https://klyroo.xyz/playground/hotkey/) runs the real `HotkeyClient` and `HotkeyWebhook.VerifyAndRead` in your browser against an in-memory HTTP handler: provision a browser (with a simulated `409` conflict), create, renew or cancel a handoff, mint a live-view embed or a scoped key, and send tampered, stale or replayed webhook deliveries, while a wire trace lists each request and the C# beside it follows the knobs.
@@ -36,6 +37,7 @@ The [playground](https://klyroo.xyz/playground/hotkey/) runs the real `HotkeyCli
 | A job that copies the PDFs and exports a browser downloaded into your own storage | [Stream browser downloads and usage exports](docs/guides.md#stream-browser-downloads-and-usage-exports) |
 | A per-user worker that cannot reach any other user's browser | [Issue and revoke browser-scoped agent keys](docs/guides.md#issue-and-revoke-browser-scoped-agent-keys) |
 | A Blazor or .NET MAUI page that shows the handoff link without holding the API key | [Call the endpoint from a Blazor or .NET MAUI client](docs/getting-started.md#5-call-the-endpoint-from-a-blazor-or-net-maui-client) |
+| Traces, metrics and logs of the calls, without secrets | [Trace, measure and log the calls](docs/guides.md#trace-measure-and-log-the-calls) |
 | Unit tests of your handoff and webhook flow with no network calls | [Test workflows without network calls](docs/guides.md#test-workflows-without-network-calls) |
 
 ## Features
@@ -49,7 +51,7 @@ The [playground](https://klyroo.xyz/playground/hotkey/) runs the real `HotkeyCli
 
 | Package | Description |
 | :--- | :--- |
-| `Klyroo.Hotkey` | Server-side .NET 10 and .NET 11 client (`HotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` only. |
+| `Klyroo.Hotkey` | Server-side .NET 10 and .NET 11 client (`HotkeyClient`, `IHotkeyClient`), DI registration (`AddKlyrooHotkey`), typed request/response models and HMAC-SHA256 webhook verifier (`HotkeyWebhook`). Depends on `Microsoft.Extensions.Http` and the logging abstractions it already brings. |
 
 ## Build and install
 
@@ -101,19 +103,21 @@ Persist the operation IDs and use the same ID and request body if the caller ret
 | Task | Client operations |
 | --- | --- |
 | Browsers | List, page, provision by external ID, update locale and metadata, wake, sleep, delete, and list tabs |
-| Human handoffs | Create, find, cancel or renew an ask, list saved sign-in metadata and forget a saved sign-in |
+| Human handoffs | Create, find, wait for, cancel or renew an ask, list saved sign-in metadata and forget a saved sign-in |
 | Live view | Configure workspace origins, create an expiring view or interactive embed, list, inspect and revoke embeds |
-| Files | List and stream browser downloads, including saved PDFs, and delete files |
-| Events and usage | Read the event cursor, query usage or stream its CSV export |
+| Files | List browser downloads, including saved PDFs, save them to a file in one step, open or copy them as a stream, and delete them |
+| Events and usage | Read the event cursor, query usage, stream its CSV export or save it to a file |
 | Access and delivery | Read workspace and account, issue and revoke browser-scoped keys, manage webhook endpoints and verify deliveries |
+
+Every list can be read page by page (`List...Async`) or to its end (`Enumerate...Async`).
 
 Browser execution and session storage are provided by Hotkey. Site permissions, camera and microphone, passkeys, proxy routing and billing are managed through Hotkey itself. See the [HTTP API](https://docs.hotkey.so/api) and [embed documentation](https://docs.hotkey.so/embed).
 
 ## Receive webhooks
 
-Pass the raw request bytes and the `Hotkey-Signature` header to `HotkeyWebhook.VerifyAndRead` before JSON parsing. Reject a null result. The verifier checks HMAC-SHA256 and a five-minute window, and accepts the delivery when any of the header's `v1` signatures matches. To rotate the secret, pass the old and the new secret together during the switch. Deduplicate using the authenticated event's `Id` in your durable queue or database, then return 2xx once you have recorded it. The API key and the endpoint's webhook secret are separate credentials. See the [delivery contract](https://docs.hotkey.so/webhooks).
+Pass the raw request bytes and the `Hotkey-Signature` header to `HotkeyWebhook.VerifyAndRead` before JSON parsing. Reject a null result, or call `TryVerifyAndRead` to log the reason. `VerifyAndReadAsync` takes the request stream directly. The verifier checks HMAC-SHA256 and a five-minute window, and accepts the delivery when any of the header's `v1` signatures matches. To rotate the secret, pass the old and the new secret together during the switch. Deduplicate using the authenticated event's `Id` in your durable queue or database, then return 2xx once you have recorded it. The API key and the endpoint's webhook secret are separate credentials. See the [delivery contract](https://docs.hotkey.so/webhooks).
 
-The client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. Embed creation is sent once because every call mints a new token. Stream copies leave the destination open and can leave partial bytes if the connection is interrupted.
+By default, the client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. `HotkeyClientOptions` changes both limits, the [address of the API](docs/guides.md#change-the-address-the-retries-and-the-limits) and the clock. Embed creation is sent once because every call mints a new token. `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` write a file that is complete or absent. Copies to a stream leave it open, and undo a failed copy if the stream can seek.
 
 ## Documentation
 
@@ -129,7 +133,7 @@ The client retries safe reads and supported idempotent writes a maximum of twice
 ## Compatibility
 
 - .NET 10 and .NET 11: the package targets `net10.0` and `net11.0`, and building this repository needs the .NET 11 SDK (`global.json`).
-- Server-side .NET library with no UI dependency (`Microsoft.Extensions.Http` only).
+- Server-side .NET library with no UI dependency (`Microsoft.Extensions.Http` and its logging abstractions only).
 - Blazor Web (Static SSR, Interactive Server, WebAssembly, Auto) and .NET MAUI apps (Blazor Hybrid and Native) connect through your authenticated backend API so API keys and webhook secrets never reach the client.
 
 ## Klyroo ecosystem
