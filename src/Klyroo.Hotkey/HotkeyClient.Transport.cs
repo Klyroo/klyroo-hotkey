@@ -427,6 +427,22 @@ public sealed partial class HotkeyClient
     private Task<HotkeyPage<T>> ListAsync<T>(string route, int? limit, string? after, JsonTypeInfo<HotkeyPage<T>> pageTypeInfo, CancellationToken cancellationToken, (string, string?)[]? filters = null, [CallerMemberName] string operation = "") =>
         GetAsync(Query(route, [.. filters ?? [], .. PageQuery(limit, after)]), pageTypeInfo, cancellationToken, operation);
 
+    private static async IAsyncEnumerable<T> EnumerateAsync<T>(
+        Func<string?, CancellationToken, Task<HotkeyPage<T>>> readPage, string? after, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var page = await readPage(after, cancellationToken).ConfigureAwait(false);
+            foreach (var item in page.Data)
+                yield return item;
+            if (!page.HasMore)
+                yield break;
+            if (string.IsNullOrEmpty(page.NextCursor) || page.NextCursor == after)
+                throw new InvalidDataException("Hotkey returned a page without an advancing cursor.");
+            after = page.NextCursor;
+        }
+    }
+
     private static (string, string?)[] PageQuery(int? limit, string? after)
     {
         if (limit is < 1 or > 100)

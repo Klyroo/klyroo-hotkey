@@ -65,6 +65,8 @@ The table shows the defaults. `HotkeyClientOptions` changes the number of retrie
 3. **Constant-time HMAC-SHA256:** Hashes `"<timestamp>." + rawBody` using stack-allocated buffers for the timestamp prefix and standard-length secrets, zeroes secret bytes in a `finally` block (`CryptographicOperations.ZeroMemory`), and compares it against every `v1` entry with `CryptographicOperations.FixedTimeEquals`. One match is enough. With several secrets (the `IReadOnlyList<string>` overload), it computes one digest per secret and accepts the delivery if any digest matches any entry.
 4. **Source-generated deserialization:** Deserializes `HotkeyEvent` with `HotkeyJsonContext.Default.HotkeyEvent` only after authentication succeeds, and rejects events missing a non-empty `Id` or `Type`.
 
+The `ReadOnlySequence<byte>` and `Stream` overloads make the same checks. `TryVerifyAndRead` also says which one failed.
+
 Because verification hashes the exact transmitted bytes, parsing and re-serializing JSON before calling `VerifyAndRead` will break the signature.
 
 ## Transport hardening and credential hygiene
@@ -81,7 +83,7 @@ Because verification hashes the exact transmitted bytes, parsing and re-serializ
 
 ## Source-generated JSON and NativeAOT
 
-All request and response types are serialized through a compile-time `System.Text.Json` `JsonSerializerContext` (`HotkeyJsonContext`) with `snake_case` naming and null omission. `Klyroo.Hotkey` uses zero runtime reflection and builds cleanly under `IsTrimmable = true` and `IsAotCompatible = true`.
+All request and response types are serialized through a compile-time `System.Text.Json` `JsonSerializerContext` (`HotkeyJsonContext`, public so that you can store or send the models the same way) with `snake_case` naming and null omission. `Klyroo.Hotkey` uses zero runtime reflection and builds cleanly under `IsTrimmable = true` and `IsAotCompatible = true`.
 
 ## Design decisions and trade-offs
 
@@ -89,4 +91,4 @@ All request and response types are serialized through a compile-time `System.Tex
 - **Sealed classes for secret-bearing payloads.** Avoiding `record` on `HotkeyAsk`, `HotkeyEmbed`, `HotkeyAgentKey` and `HotkeyWebhookEndpoint` prevents accidental secret disclosure in logs. The trade-off is no compiler-synthesized value equality on those four types.
 - **Bounded retries with a 30-second ceiling by default.** Retrying up to twice for short delays absorbs brief transient faults without tying up ASP.NET Core request threads on long rate limits.
 - **No automatic retry on `CreateEmbedAsync`.** Minting an embed creates a new token per request, so blind retries could issue untracked live-view tokens.
-- **Raw-byte HMAC verification before JSON parsing.** Hashing the exact HTTP body bytes avoids JSON canonicalization mismatches and blocks unauthenticated payloads before deserialization. The trade-off is buffering the request body stream in your webhook endpoint.
+- **Raw-byte HMAC verification before JSON parsing.** Hashing the exact HTTP body bytes avoids JSON canonicalization mismatches and blocks unauthenticated payloads before deserialization. The trade-off is that the whole body is in memory before it is parsed: `VerifyAndReadAsync` limits it to 1 MiB by default.

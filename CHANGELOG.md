@@ -13,6 +13,10 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 - `HotkeyClientOptions`, for a new constructor of `HotkeyClient` and a new overload of `AddKlyrooHotkey`: the address of the API, the number of retries and their longest delay, the clock, and the size limit of an answer. An `http://` address of another machine is refused unless `AllowInsecureBaseAddress` is true, because it would expose the API key.
 - `IHotkeyClient`, with every operation of `HotkeyClient`. `AddKlyrooHotkey` registers it, unless the collection already has one.
 - `HotkeyDiagnostics` names an `ActivitySource` and a `Meter`: one activity per operation, its duration and its retries. The client also logs retries, failures and, at the debug level, successes. None of them holds a key, a link, an identifier or content, and nothing is recorded when nobody listens. The package now references `Microsoft.Extensions.Logging.Abstractions` directly; `Microsoft.Extensions.Http` already brought it.
+- `EnumerateTabsAsync`, `EnumerateAsksAsync`, `EnumerateSignInsAsync`, `EnumerateEmbedsAsync`, `EnumerateDownloadsAsync`, `EnumerateEventsAsync`, `EnumerateAgentKeysAsync` and `EnumerateWebhookEndpointsAsync` read a list to its end. `EnumerateEventsAsync` can start after the last event you handled.
+- `HotkeyClient.WaitForAskAsync` reads an ask until it ends.
+- `HotkeyWebhook.TryVerifyAndRead` says why a delivery is refused, as a `HotkeyWebhookFailure`. `VerifyAndRead` and `TryVerifyAndRead` accept a `ReadOnlySequence<byte>`, and `VerifyAndReadAsync` reads the request stream itself, up to a maximum size.
+- `HotkeyJsonContext` is public, to store or send the models without reflection.
 
 ### Changed
 

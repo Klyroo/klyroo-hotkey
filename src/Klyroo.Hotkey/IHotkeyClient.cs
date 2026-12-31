@@ -47,14 +47,23 @@ public interface IHotkeyClient
     /// <inheritdoc cref="HotkeyClient.ListTabsAsync" />
     Task<HotkeyPage<HotkeyTab>> ListTabsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateTabsAsync" />
+    IAsyncEnumerable<HotkeyTab> EnumerateTabsAsync(string browserId, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.CreateAskAsync" />
     Task<HotkeyAsk> CreateAskAsync(AskCreate settings, string? idempotencyKey = null, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="HotkeyClient.ListAsksAsync" />
     Task<HotkeyPage<HotkeyAsk>> ListAsksAsync(string? browserId = null, string? status = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateAsksAsync" />
+    IAsyncEnumerable<HotkeyAsk> EnumerateAsksAsync(string? browserId = null, string? status = null, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.GetAskAsync" />
     Task<HotkeyAsk> GetAskAsync(string askId, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="HotkeyClient.WaitForAskAsync" />
+    Task<HotkeyAsk> WaitForAskAsync(string askId, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="HotkeyClient.CancelAskAsync" />
     Task<HotkeyAsk> CancelAskAsync(string askId, string? note = null, string? idempotencyKey = null, CancellationToken cancellationToken = default);
@@ -65,6 +74,9 @@ public interface IHotkeyClient
     /// <inheritdoc cref="HotkeyClient.ListSignInsAsync" />
     Task<HotkeyPage<HotkeySignIn>> ListSignInsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateSignInsAsync" />
+    IAsyncEnumerable<HotkeySignIn> EnumerateSignInsAsync(string browserId, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.ForgetSignInAsync" />
     Task ForgetSignInAsync(string browserId, string signInId, CancellationToken cancellationToken = default);
 
@@ -74,6 +86,9 @@ public interface IHotkeyClient
     /// <inheritdoc cref="HotkeyClient.ListEmbedsAsync" />
     Task<HotkeyPage<HotkeyEmbed>> ListEmbedsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateEmbedsAsync" />
+    IAsyncEnumerable<HotkeyEmbed> EnumerateEmbedsAsync(string browserId, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.GetEmbedAsync" />
     Task<HotkeyEmbed> GetEmbedAsync(string embedId, CancellationToken cancellationToken = default);
 
@@ -82,6 +97,9 @@ public interface IHotkeyClient
 
     /// <inheritdoc cref="HotkeyClient.ListDownloadsAsync" />
     Task<HotkeyPage<HotkeyDownload>> ListDownloadsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="HotkeyClient.EnumerateDownloadsAsync" />
+    IAsyncEnumerable<HotkeyDownload> EnumerateDownloadsAsync(string browserId, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="HotkeyClient.GetDownloadAsync" />
     Task<HotkeyDownload> GetDownloadAsync(string downloadId, CancellationToken cancellationToken = default);
@@ -101,6 +119,9 @@ public interface IHotkeyClient
     /// <inheritdoc cref="HotkeyClient.ListEventsAsync" />
     Task<HotkeyPage<HotkeyEvent>> ListEventsAsync(string? browserId = null, string? type = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateEventsAsync" />
+    IAsyncEnumerable<HotkeyEvent> EnumerateEventsAsync(string? browserId = null, string? type = null, string? after = null, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.GetUsageAsync" />
     Task<HotkeyUsagePage> GetUsageAsync(DateOnly? from = null, DateOnly? to = null, string? browserId = null, string? externalId = null, bool groupByExternalId = false, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
@@ -113,6 +134,9 @@ public interface IHotkeyClient
     /// <inheritdoc cref="HotkeyClient.ListAgentKeysAsync" />
     Task<HotkeyPage<HotkeyAgentKey>> ListAgentKeysAsync(string? browserId = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="HotkeyClient.EnumerateAgentKeysAsync" />
+    IAsyncEnumerable<HotkeyAgentKey> EnumerateAgentKeysAsync(string? browserId = null, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="HotkeyClient.CreateBrowserAgentKeyAsync" />
     Task<HotkeyAgentKey> CreateBrowserAgentKeyAsync(string browserId, string name, string? idempotencyKey = null, CancellationToken cancellationToken = default);
 
@@ -124,6 +148,9 @@ public interface IHotkeyClient
 
     /// <inheritdoc cref="HotkeyClient.ListWebhookEndpointsAsync" />
     Task<HotkeyPage<HotkeyWebhookEndpoint>> ListWebhookEndpointsAsync(int? limit = null, string? after = null, CancellationToken cancellationToken = default);
+
+    /// <inheritdoc cref="HotkeyClient.EnumerateWebhookEndpointsAsync" />
+    IAsyncEnumerable<HotkeyWebhookEndpoint> EnumerateWebhookEndpointsAsync(CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="HotkeyClient.GetWebhookEndpointAsync" />
     Task<HotkeyWebhookEndpoint> GetWebhookEndpointAsync(string endpointId, CancellationToken cancellationToken = default);

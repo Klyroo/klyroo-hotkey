@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Runtime.CompilerServices;
 
 namespace Klyroo.Hotkey;
 
@@ -86,21 +85,8 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <remarks>Each page request is retried like a read.</remarks>
     /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
-    public async IAsyncEnumerable<HotkeyBrowser> EnumerateBrowsersAsync(BrowserFilter? filter = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        string? after = null;
-        while (true)
-        {
-            var page = await ListBrowsersAsync(filter, 100, after, cancellationToken).ConfigureAwait(false);
-            foreach (var browser in page.Data)
-                yield return browser;
-            if (!page.HasMore)
-                yield break;
-            if (string.IsNullOrEmpty(page.NextCursor) || page.NextCursor == after)
-                throw new InvalidDataException("Hotkey returned a page without an advancing cursor.");
-            after = page.NextCursor;
-        }
-    }
+    public IAsyncEnumerable<HotkeyBrowser> EnumerateBrowsersAsync(BrowserFilter? filter = null, CancellationToken cancellationToken = default) =>
+        EnumerateAsync((after, token) => ListBrowsersAsync(filter, 100, after, token), null, cancellationToken);
 
     /// <summary>Reads one browser (<c>GET /v1/browsers/{id}</c>).</summary>
     /// <param name="browserId">The ID of the browser.</param>
@@ -225,6 +211,20 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyPage<HotkeyTab>> ListTabsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync($"browsers/{Id(browserId)}/tabs", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyTab, cancellationToken);
 
+    /// <summary>Reads every tab open in a browser, one page of 100 at a time (<c>GET /v1/browsers/{id}/tabs</c>).</summary>
+    /// <param name="browserId">The ID of the browser.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The tabs, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyTab> EnumerateTabsAsync(string browserId, CancellationToken cancellationToken = default)
+    {
+        Id(browserId);
+        return EnumerateAsync((after, token) => ListTabsAsync(browserId, 100, after, token), null, cancellationToken);
+    }
+
     /// <summary>Asks a person to take over a browser, on one open tab or at one URL (<c>POST /v1/asks</c>).</summary>
     /// <param name="settings">The browser, the reason shown to the person, and either a tab or a URL.</param>
     /// <param name="idempotencyKey">The <c>Idempotency-Key</c> header to send. When null, the client generates one for this call. Pass your own to make your retries of the call safe.</param>
@@ -264,6 +264,17 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyPage<HotkeyAsk>> ListAsksAsync(string? browserId = null, string? status = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync("asks", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAsk, cancellationToken, [("browser", browserId), ("status", status)]);
 
+    /// <summary>Reads every ask that matches, one page of 100 at a time (<c>GET /v1/asks</c>).</summary>
+    /// <param name="browserId">Sent as the <c>browser</c> query parameter. When null, asks of every browser are listed.</param>
+    /// <param name="status">Sent as the <c>status</c> query parameter. When null, asks of every status are listed.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The asks, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyAsk> EnumerateAsksAsync(string? browserId = null, string? status = null, CancellationToken cancellationToken = default) =>
+        EnumerateAsync((after, token) => ListAsksAsync(browserId, status, 100, after, token), null, cancellationToken);
+
     /// <summary>Reads one ask (<c>GET /v1/asks/{id}</c>).</summary>
     /// <param name="askId">The ID of the ask.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
@@ -274,6 +285,34 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyAsk> GetAskAsync(string askId, CancellationToken cancellationToken = default) =>
         GetAsync($"asks/{Id(askId)}", HotkeyJsonContext.Default.HotkeyAsk, cancellationToken);
+
+    /// <summary>Reads an ask again and again until it ends, and returns it (<c>GET /v1/asks/{id}</c>).</summary>
+    /// <param name="askId">The ID of the ask.</param>
+    /// <param name="pollInterval">The time between two reads, from one second to one day. When null, 2 seconds.</param>
+    /// <param name="cancellationToken">Cancels the wait. Use a <see cref="CancellationTokenSource"/> with a delay to limit it. The ask stays open: end it with <see cref="CancelAskAsync"/>.</param>
+    /// <returns>The ask, once it is no longer pending. Check <see cref="HotkeyAsk.Status"/>: <c>"done"</c> means that the person finished, and the ask can also have been cancelled, have expired or have lost its tab.</returns>
+    /// <remarks>
+    /// For a console tool, a job or a test. A server should react to the signed webhook instead, which survives a restart: see <see cref="HotkeyWebhook"/>.
+    /// Each read is retried like any read. An error that remains ends the wait, and you can call the method again.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="askId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pollInterval"/> is shorter than one second or longer than one day.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    /// <exception cref="InvalidDataException">A response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    public async Task<HotkeyAsk> WaitForAskAsync(string askId, TimeSpan? pollInterval = null, CancellationToken cancellationToken = default)
+    {
+        var interval = pollInterval ?? TimeSpan.FromSeconds(2);
+        ArgumentOutOfRangeException.ThrowIfLessThan(interval, TimeSpan.FromSeconds(1), nameof(pollInterval));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(interval, TimeSpan.FromDays(1), nameof(pollInterval));
+        while (true)
+        {
+            var ask = await GetAskAsync(askId, cancellationToken).ConfigureAwait(false);
+            // The API says "pending". "waiting" is what the examples and simulations of this package have always answered.
+            if (ask.Status is not ("pending" or "waiting"))
+                return ask;
+            await Task.Delay(interval, _time, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Cancels an open ask (<c>POST /v1/asks/{id}/cancel</c>).</summary>
     /// <param name="askId">The ID of the ask.</param>
@@ -287,7 +326,7 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyAsk> CancelAskAsync(string askId, string? note = null, string? idempotencyKey = null, CancellationToken cancellationToken = default) =>
-        MutateAsync(HttpMethod.Post, $"asks/{Id(askId)}/cancel", new CancelAskBody(note), HotkeyJsonContext.Default.CancelAskBody, HotkeyJsonContext.Default.HotkeyAsk, idempotencyKey, cancellationToken);
+        MutateAsync(HttpMethod.Post, $"asks/{Id(askId)}/cancel", new CancelAskBody(note), HotkeyBodyJsonContext.Default.CancelAskBody, HotkeyJsonContext.Default.HotkeyAsk, idempotencyKey, cancellationToken);
 
     /// <summary>Issues a new handoff link for an ask (<c>POST /v1/asks/{id}/link</c>). The previous link stops working.</summary>
     /// <param name="askId">The ID of the ask.</param>
@@ -315,6 +354,20 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeySignIn>> ListSignInsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync($"browsers/{Id(browserId)}/sign_ins", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeySignIn, cancellationToken);
+
+    /// <summary>Reads every sign-in saved in a browser, one page of 100 at a time (<c>GET /v1/browsers/{id}/sign_ins</c>).</summary>
+    /// <param name="browserId">The ID of the browser.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The saved sign-ins, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeySignIn> EnumerateSignInsAsync(string browserId, CancellationToken cancellationToken = default)
+    {
+        Id(browserId);
+        return EnumerateAsync((after, token) => ListSignInsAsync(browserId, 100, after, token), null, cancellationToken);
+    }
 
     /// <summary>Removes a saved sign-in from a browser (<c>DELETE /v1/browsers/{id}/sign_ins/{signInId}</c>).</summary>
     /// <param name="browserId">The ID of the browser.</param>
@@ -359,6 +412,20 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyPage<HotkeyEmbed>> ListEmbedsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync($"browsers/{Id(browserId)}/embeds", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEmbed, cancellationToken);
 
+    /// <summary>Reads every embed of a browser, one page of 100 at a time (<c>GET /v1/browsers/{id}/embeds</c>).</summary>
+    /// <param name="browserId">The ID of the browser.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The embeds, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyEmbed> EnumerateEmbedsAsync(string browserId, CancellationToken cancellationToken = default)
+    {
+        Id(browserId);
+        return EnumerateAsync((after, token) => ListEmbedsAsync(browserId, 100, after, token), null, cancellationToken);
+    }
+
     /// <summary>Reads one embed (<c>GET /v1/embeds/{id}</c>).</summary>
     /// <param name="embedId">The ID of the embed.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
@@ -393,6 +460,20 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeyDownload>> ListDownloadsAsync(string browserId, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync($"browsers/{Id(browserId)}/downloads", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyDownload, cancellationToken);
+
+    /// <summary>Reads every file downloaded in a browser, one page of 100 at a time (<c>GET /v1/browsers/{id}/downloads</c>).</summary>
+    /// <param name="browserId">The ID of the browser.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The downloads, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="browserId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyDownload> EnumerateDownloadsAsync(string browserId, CancellationToken cancellationToken = default)
+    {
+        Id(browserId);
+        return EnumerateAsync((after, token) => ListDownloadsAsync(browserId, 100, after, token), null, cancellationToken);
+    }
 
     /// <summary>Reads the metadata of one download (<c>GET /v1/downloads/{id}</c>).</summary>
     /// <param name="downloadId">The ID of the download.</param>
@@ -475,6 +556,18 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyPage<HotkeyEvent>> ListEventsAsync(string? browserId = null, string? type = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync("events", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyEvent, cancellationToken, [("browser", browserId), ("type", type)]);
 
+    /// <summary>Reads every event that matches, up to the last one so far, one page of 100 at a time (<c>GET /v1/events</c>).</summary>
+    /// <param name="browserId">Sent as the <c>browser</c> query parameter. When null, events of every browser are listed.</param>
+    /// <param name="type">Sent as the <c>type</c> query parameter. When null, events of every type are listed.</param>
+    /// <param name="after">The ID of the last event you handled (<see cref="HotkeyEvent.Id"/>), to read only those that follow. When null, the first page is read.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The events, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read. The enumeration ends at the last event: it does not wait for the next one.</remarks>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyEvent> EnumerateEventsAsync(string? browserId = null, string? type = null, string? after = null, CancellationToken cancellationToken = default) =>
+        EnumerateAsync((cursor, token) => ListEventsAsync(browserId, type, 100, cursor, token), after, cancellationToken);
+
     /// <summary>Reads one page of usage metrics (<c>GET /v1/usage</c>).</summary>
     /// <param name="from">Sent as the <c>from</c> query parameter, formatted <c>yyyy-MM-dd</c>. When null, it is not sent.</param>
     /// <param name="to">Sent as the <c>to</c> query parameter, formatted <c>yyyy-MM-dd</c>. When null, it is not sent.</param>
@@ -541,6 +634,16 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyPage<HotkeyAgentKey>> ListAgentKeysAsync(string? browserId = null, int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync("agent_keys", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyAgentKey, cancellationToken, [("browser", browserId)]);
 
+    /// <summary>Reads every agent key that matches, one page of 100 at a time (<c>GET /v1/agent_keys</c>).</summary>
+    /// <param name="browserId">Sent as the <c>browser</c> query parameter. When null, keys of every browser are listed.</param>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The agent keys, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyAgentKey> EnumerateAgentKeysAsync(string? browserId = null, CancellationToken cancellationToken = default) =>
+        EnumerateAsync((after, token) => ListAgentKeysAsync(browserId, 100, after, token), null, cancellationToken);
+
     /// <summary>Creates an API key scoped to one browser (<c>POST /v1/agent_keys</c>).</summary>
     /// <param name="browserId">The ID of the browser the key is scoped to.</param>
     /// <param name="name">The display name of the key.</param>
@@ -554,7 +657,7 @@ public sealed partial class HotkeyClient : IHotkeyClient
     public Task<HotkeyAgentKey> CreateBrowserAgentKeyAsync(string browserId, string name, string? idempotencyKey = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return MutateAsync(HttpMethod.Post, "agent_keys", new CreateAgentKeyBody(name, Id(browserId)), HotkeyJsonContext.Default.CreateAgentKeyBody, HotkeyJsonContext.Default.HotkeyAgentKey, idempotencyKey, cancellationToken);
+        return MutateAsync(HttpMethod.Post, "agent_keys", new CreateAgentKeyBody(name, Id(browserId)), HotkeyBodyJsonContext.Default.CreateAgentKeyBody, HotkeyJsonContext.Default.HotkeyAgentKey, idempotencyKey, cancellationToken);
     }
 
     /// <summary>Revokes an agent key (<c>DELETE /v1/agent_keys/{id}</c>).</summary>
@@ -597,6 +700,15 @@ public sealed partial class HotkeyClient : IHotkeyClient
     /// <exception cref="InvalidDataException">The response is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
     public Task<HotkeyPage<HotkeyWebhookEndpoint>> ListWebhookEndpointsAsync(int? limit = null, string? after = null, CancellationToken cancellationToken = default) =>
         ListAsync("webhook_endpoints", limit, after, HotkeyJsonContext.Default.HotkeyPageHotkeyWebhookEndpoint, cancellationToken);
+
+    /// <summary>Reads every webhook endpoint, one page of 100 at a time (<c>GET /v1/webhook_endpoints</c>).</summary>
+    /// <param name="cancellationToken">Cancels the enumeration, the current request and any retry delay.</param>
+    /// <returns>The webhook endpoints, in the order Hotkey returns them. The next page is requested when the current one is used up.</returns>
+    /// <remarks>Each page request is retried like a read.</remarks>
+    /// <exception cref="InvalidDataException">A page says more items follow but its cursor is missing or does not advance, or a response is the JSON literal <c>null</c> or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    public IAsyncEnumerable<HotkeyWebhookEndpoint> EnumerateWebhookEndpointsAsync(CancellationToken cancellationToken = default) =>
+        EnumerateAsync((after, token) => ListWebhookEndpointsAsync(100, after, token), null, cancellationToken);
 
     /// <summary>Reads one webhook endpoint (<c>GET /v1/webhook_endpoints/{id}</c>).</summary>
     /// <param name="endpointId">The ID of the webhook endpoint.</param>

@@ -6,7 +6,10 @@ Task-oriented recipes for managing cloud browser profiles, human handoffs, live 
 - [Provision and reuse one browser per user](#provision-and-reuse-one-browser-per-user)
 - [Manage browser lifecycle, locale and tabs](#manage-browser-lifecycle-locale-and-tabs)
 - [Request a human handoff, renew links and manage sign-ins](#request-a-human-handoff-renew-links-and-manage-sign-ins)
+- [Wait for the end of a handoff](#wait-for-the-end-of-a-handoff)
 - [Verify and deduplicate signed webhook deliveries](#verify-and-deduplicate-signed-webhook-deliveries)
+- [Know why a delivery is refused](#know-why-a-delivery-is-refused)
+- [Store an event or send it to a queue](#store-an-event-or-send-it-to-a-queue)
 - [Manage webhook endpoints programmatically](#manage-webhook-endpoints-programmatically)
 - [Configure origins and embed a live view](#configure-origins-and-embed-a-live-view)
 - [Stream browser downloads and usage exports](#stream-browser-downloads-and-usage-exports)
@@ -131,6 +134,23 @@ foreach (var entry in signIns.Data)
 }
 ```
 
+## Wait for the end of a handoff
+
+Goal: in a console tool, a one-off job or a test, continue when the person has finished.
+
+```csharp
+using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+limit.CancelAfter(TimeSpan.FromMinutes(15));
+
+HotkeyAsk ended = await hotkey.WaitForAskAsync(ask.Id, cancellationToken: limit.Token);
+if (ended.Status != "done")
+    throw new InvalidOperationException($"The handoff ended as {ended.Status}: {ended.Note}");
+```
+
+`WaitForAskAsync` reads the ask every 2 seconds until it is no longer pending, then returns it. Pass a `pollInterval` of one second or more to change the pace. Without a limit, it waits as long as the ask stays open. A cancelled wait leaves the ask open: end it with `CancelAskAsync`.
+
+On a server, prefer the signed webhook below. It holds no request open and survives a restart.
+
 ## Verify and deduplicate signed webhook deliveries
 
 Goal: authenticate incoming Hotkey deliveries before JSON parsing and ensure duplicate deliveries never advance a workflow twice.
@@ -177,6 +197,59 @@ var delivery = HotkeyWebhook.VerifyAndRead(buffer.ToArray(), signature, secrets)
 ```
 
 A delivery is accepted if any of the secrets produced any of the `v1` signatures in the header.
+
+You do not have to copy the body yourself. `VerifyAndReadAsync` takes the stream, checks the header before it reads anything, and stops at `maxBodyBytes` (1 MiB by default):
+
+```csharp
+var delivery = await HotkeyWebhook.VerifyAndReadAsync(
+    request.Body, request.Headers["Hotkey-Signature"], secret, cancellationToken: cancellationToken);
+```
+
+If you read the body with a `PipeReader`, pass its `ReadOnlySequence<byte>` to `VerifyAndRead`: the segments are hashed and parsed in place.
+
+## Know why a delivery is refused
+
+Goal: tell a wrong secret from a wrong clock when deliveries are refused in production.
+
+`TryVerifyAndRead` makes the same checks as `VerifyAndRead` and also gives a `HotkeyWebhookFailure`:
+
+```csharp
+if (!HotkeyWebhook.TryVerifyAndRead(rawBody, signature, secret, out var delivery, out HotkeyWebhookFailure failure))
+{
+    logger.LogWarning("Hotkey delivery refused: {Failure}", failure);
+    return Results.Unauthorized();
+}
+```
+
+| Value | What to look at |
+| :--- | :--- |
+| `MissingSignature` | The request does not come from Hotkey, or a proxy removed the `Hotkey-Signature` header. |
+| `MalformedSignature` | The header is not `t=<unix seconds>` with one to eight `v1` signatures. |
+| `TimestampOutsideWindow` | The clock of the server is wrong, or an old delivery was sent again. |
+| `SignatureMismatch` | The secret is that of another endpoint, or something changed the body before the check. |
+| `InvalidEvent` | The signature is right, but the body has no event ID or type. |
+
+Log the reason, but answer the same `401` for all of them: the detail would help someone who forges deliveries.
+
+## Store an event or send it to a queue
+
+Goal: keep a verified event, and read it back in a worker, with NativeAOT too.
+
+`HotkeyJsonContext` is the source-generated `System.Text.Json` context of the models:
+
+```csharp
+string json = JsonSerializer.Serialize(delivery, HotkeyJsonContext.Default.HotkeyEvent);
+HotkeyEvent? stored = JsonSerializer.Deserialize(json, HotkeyJsonContext.Default.HotkeyEvent);
+```
+
+`HotkeyJsonContext.Default` uses the snake_case names of the Hotkey API. To return a model from a minimal API published with NativeAOT, add it to the chain of the app, which then uses the names of the app:
+
+```csharp
+builder.Services.ConfigureHttpJsonOptions(options =>
+    options.SerializerOptions.TypeInfoResolverChain.Add(HotkeyJsonContext.Default));
+```
+
+The JSON of a `HotkeyAsk`, a `HotkeyEmbed`, a `HotkeyAgentKey` or a `HotkeyWebhookEndpoint` holds its link, token or secret. Do not log it, and send a client only the fields it needs.
 
 ## Manage webhook endpoints programmatically
 
@@ -287,7 +360,21 @@ await hotkey.ExportUsageCsvToFileAsync(
 
 Goal: read a list that is longer than one page.
 
-Every `List...Async` method returns a `HotkeyPage<T>`: the items in `Data`, whether more follow in `HasMore`, and the cursor of the next page in `NextCursor`. A page holds at most 100 items. Pass the cursor as `after`:
+To read all of it, use the `Enumerate...Async` method next to each `List...Async`. It requests the next page when the current one is used up:
+
+```csharp
+await foreach (HotkeyDownload file in hotkey.EnumerateDownloadsAsync(browserId, cancellationToken))
+    Console.WriteLine($"{file.Name}: {file.State}");
+```
+
+There is one for browsers, tabs, asks, saved sign-ins, embeds, downloads, events, agent keys and webhook endpoints. Events come oldest first, so you can go on from the last one you handled. This is also a way to catch up on webhook deliveries you missed:
+
+```csharp
+await foreach (HotkeyEvent item in hotkey.EnumerateEventsAsync(after: lastEventId, cancellationToken: cancellationToken))
+    lastEventId = item.Id; // handle it, then save the ID
+```
+
+To control the pages yourself, for a "next page" button for example, use `List...Async`. It returns a `HotkeyPage<T>`: the items in `Data`, whether more follow in `HasMore`, and the cursor of the next page in `NextCursor`. A page holds at most 100 items. Pass the cursor as `after`:
 
 ```csharp
 string? cursor = null;
@@ -300,7 +387,7 @@ do
 while (cursor is not null);
 ```
 
-`EnumerateBrowsersAsync` does this for browsers. `GetUsageAsync` takes the same `after` and returns the same three members.
+`GetUsageAsync` has no `Enumerate` method, because each page also has totals. It takes the same `after` and returns the same three members.
 
 ## Issue and revoke browser-scoped agent keys
 

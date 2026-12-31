@@ -6,12 +6,14 @@ Symptoms, causes and fixes for `HotkeyClient` and `HotkeyWebhook`, followed by k
 
 **`HotkeyWebhook.VerifyAndRead` always returns `null`**
 
-Check these four causes in order:
+Call `TryVerifyAndRead` to get the reason as a `HotkeyWebhookFailure`, or check these four causes in order:
 
 1. **Parsed and re-serialized JSON.** `VerifyAndRead` must receive the exact raw HTTP request bytes before any model binder or JSON parser reads the body.
 2. **Wrong secret.** The Hotkey API key and the webhook endpoint secret are separate credentials. Pass the endpoint's webhook signing secret.
 3. **Missing or wrong header.** Read the `Hotkey-Signature` header (`t=<unix>,v1=<hex>`, with up to eight `v1` entries).
 4. **Clock skew or old delivery.** Timestamps older or newer than 5 minutes (±300 seconds) are rejected.
+
+`VerifyAndReadAsync` also returns `null` for a body larger than its `maxBodyBytes`.
 
 **`CreateBrowserAsync` throws `HotkeyException` with HTTP 409 (`browser_exists`)**
 
