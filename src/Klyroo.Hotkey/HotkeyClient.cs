@@ -409,12 +409,46 @@ public sealed partial class HotkeyClient
     /// <param name="destination">A writable stream. The client does not close it.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>A task that completes when the whole file is written.</returns>
-    /// <remarks>The file is streamed, not buffered, and <see cref="MaxResponseBytes"/> does not apply. The request is retried like a read until Hotkey answers. After that, a connection lost during the copy is not retried and can leave partial bytes in <paramref name="destination"/>.</remarks>
+    /// <remarks>The file is streamed, not buffered, and <see cref="MaxResponseBytes"/> does not apply. The request is retried like a read until Hotkey answers. After that, a connection lost during the copy is not retried.
+    /// If the copy fails or is cancelled, a <paramref name="destination"/> that can seek gets back the length and the position it had: bytes the copy overwrote are not restored. One that cannot seek can keep partial bytes.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="destination"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is not writable, or <paramref name="downloadId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     public Task CopyDownloadToAsync(string downloadId, Stream destination, CancellationToken cancellationToken = default) =>
         CopyToAsync($"downloads/{Id(downloadId)}/content", destination, "*/*", cancellationToken);
+
+    /// <summary>Saves the content of a download as a file that is complete or absent, never half written (<c>GET /v1/downloads/{id}/content</c>).</summary>
+    /// <param name="downloadId">The ID of the download.</param>
+    /// <param name="path">The path of the file to write. Its folder must exist. Do not build it from <see cref="HotkeyDownload.Name"/>, which comes from the site the browser visited.</param>
+    /// <param name="overwrite">Whether to replace an existing file. When false, an existing file is an error.</param>
+    /// <param name="cancellationToken">Cancels the request, any retry delay and the copy.</param>
+    /// <returns>A task that completes when the whole file is written under its final name.</returns>
+    /// <remarks>
+    /// The content goes to a temporary <c>.part</c> file in the same folder, is flushed to the disk, then moved to <paramref name="path"/> in one step.
+    /// If anything fails, the temporary file is deleted and an existing file keeps its content. A process that is killed can leave a <c>.part</c> file behind.
+    /// The file is streamed, not buffered, and <see cref="MaxResponseBytes"/> does not apply. The request is retried like a read until Hotkey answers; a connection lost after that is not retried.
+    /// </remarks>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is blank or names no file, or <paramref name="downloadId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    /// <exception cref="HttpRequestException">The connection failed after any retries, or was lost during the copy. No file is left.</exception>
+    /// <exception cref="IOException">The file already exists and <paramref name="overwrite"/> is false, its folder does not exist, or it could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The process may not write to the folder or replace the file.</exception>
+    public Task DownloadToFileAsync(string downloadId, string path, bool overwrite = false, CancellationToken cancellationToken = default) =>
+        SaveToFileAsync($"downloads/{Id(downloadId)}/content", path, overwrite, "*/*", cancellationToken);
+
+    /// <summary>Opens a download to read it as it arrives, with its metadata (<c>GET /v1/downloads/{id}</c>, then <c>GET /v1/downloads/{id}/content</c>).</summary>
+    /// <param name="downloadId">The ID of the download.</param>
+    /// <param name="cancellationToken">Cancels both requests and any retry delay. It does not cancel later reads of the stream.</param>
+    /// <returns>A stream over the response, with the download in <see cref="HotkeyDownloadStream.Download"/>. Dispose it to release the connection.</returns>
+    /// <remarks>Both requests are retried like a read until Hotkey answers. The content is not buffered, and <see cref="MaxResponseBytes"/> does not apply to it.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="downloadId"/> is blank or contains a character other than an ASCII letter, a digit, <c>_</c> or <c>-</c>.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    /// <exception cref="InvalidDataException">The metadata is the JSON literal <c>null</c>, or is larger than <see cref="MaxResponseBytes"/>.</exception>
+    public async Task<HotkeyDownloadStream> OpenDownloadStreamAsync(string downloadId, CancellationToken cancellationToken = default)
+    {
+        var download = await GetDownloadAsync(downloadId, cancellationToken).ConfigureAwait(false);
+        return await OpenAsync(download, $"downloads/{Id(downloadId)}/content", cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Deletes a stored download (<c>DELETE /v1/downloads/{id}</c>).</summary>
     /// <param name="downloadId">The ID of the download.</param>
@@ -466,12 +500,32 @@ public sealed partial class HotkeyClient
     /// <param name="groupByExternalId">When true, sends <c>group_by=external_id</c>.</param>
     /// <param name="cancellationToken">Cancels the request and any retry delay.</param>
     /// <returns>A task that completes when the whole export is written.</returns>
-    /// <remarks>The export is streamed, not buffered, and <see cref="MaxResponseBytes"/> does not apply. The request is retried like a read until Hotkey answers. After that, a connection lost during the copy is not retried and can leave partial bytes in <paramref name="destination"/>.</remarks>
+    /// <remarks>The export is streamed, not buffered, and <see cref="MaxResponseBytes"/> does not apply. The request is retried like a read until Hotkey answers. After that, a connection lost during the copy is not retried.
+    /// If the copy fails or is cancelled, a <paramref name="destination"/> that can seek gets back the length and the position it had: bytes the copy overwrote are not restored. One that cannot seek can keep partial bytes.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="destination"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is not writable.</exception>
     /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
     public Task CopyUsageCsvToAsync(Stream destination, DateOnly? from = null, DateOnly? to = null, string? browserId = null, string? externalId = null, bool groupByExternalId = false, CancellationToken cancellationToken = default) =>
         CopyToAsync(Query("usage", UsageQuery(from, to, browserId, externalId, groupByExternalId)), destination, "text/csv", cancellationToken);
+
+    /// <summary>Saves usage metrics as a CSV file that is complete or absent, never half written (<c>GET /v1/usage</c> with <c>Accept: text/csv</c>).</summary>
+    /// <param name="path">The path of the file to write. Its folder must exist.</param>
+    /// <param name="from">Sent as the <c>from</c> query parameter, formatted <c>yyyy-MM-dd</c>. When null, it is not sent.</param>
+    /// <param name="to">Sent as the <c>to</c> query parameter, formatted <c>yyyy-MM-dd</c>. When null, it is not sent.</param>
+    /// <param name="browserId">Sent as the <c>browser</c> query parameter. When null, it is not sent.</param>
+    /// <param name="externalId">Sent as the <c>external_id</c> query parameter. When null, it is not sent.</param>
+    /// <param name="groupByExternalId">When true, sends <c>group_by=external_id</c>.</param>
+    /// <param name="overwrite">Whether to replace an existing file. When false, an existing file is an error.</param>
+    /// <param name="cancellationToken">Cancels the request, any retry delay and the copy.</param>
+    /// <returns>A task that completes when the whole export is written under its final name.</returns>
+    /// <remarks>The file is written the same way as by <see cref="DownloadToFileAsync"/>.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="path"/> is blank or names no file.</exception>
+    /// <exception cref="HotkeyException">Hotkey returned an error status, after any retries.</exception>
+    /// <exception cref="HttpRequestException">The connection failed after any retries, or was lost during the copy. No file is left.</exception>
+    /// <exception cref="IOException">The file already exists and <paramref name="overwrite"/> is false, its folder does not exist, or it could not be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">The process may not write to the folder or replace the file.</exception>
+    public Task ExportUsageCsvToFileAsync(string path, DateOnly? from = null, DateOnly? to = null, string? browserId = null, string? externalId = null, bool groupByExternalId = false, bool overwrite = false, CancellationToken cancellationToken = default) =>
+        SaveToFileAsync(Query("usage", UsageQuery(from, to, browserId, externalId, groupByExternalId)), path, overwrite, "text/csv", cancellationToken);
 
     /// <summary>Reads one page of agent keys (<c>GET /v1/agent_keys</c>).</summary>
     /// <param name="browserId">Sent as the <c>browser</c> query parameter. When null, keys of every browser are listed.</param>

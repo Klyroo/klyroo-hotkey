@@ -231,27 +231,29 @@ Goal: copy files captured in a cloud browser (such as generated PDFs or CSV expo
 var downloads = await hotkey.ListDownloadsAsync(browserId, limit: 20, cancellationToken: cancellationToken);
 foreach (var file in downloads.Data)
 {
-    var tempPath = Path.Combine(downloadDir, $"{file.Id}.part");
-    var finalPath = Path.Combine(downloadDir, $"{file.Id}.bin");
-    try
-    {
-        await using (var output = File.Create(tempPath))
-        {
-            await hotkey.CopyDownloadToAsync(file.Id, output, cancellationToken);
-        }
-        File.Move(tempPath, finalPath, overwrite: true);
-    }
-    catch
-    {
-        if (File.Exists(tempPath)) File.Delete(tempPath);
-        throw;
-    }
+    var path = Path.Combine(downloadDir, $"{file.Id}.bin");
+    await hotkey.DownloadToFileAsync(file.Id, path, overwrite: true, cancellationToken);
 }
 ```
 
+`DownloadToFileAsync` never leaves half a file under the final name. It writes a temporary `.part` file in the same folder, flushes it to the disk, then moves it into place in one step. If the connection drops, the disk is full or you cancel, the `.part` file is deleted and a file that was already there keeps its content. Without `overwrite: true`, an existing file throws an `IOException` before any request. The folder must exist.
+
 Each `HotkeyDownload` also gives the original `Name`, the `MediaType`, the `SizeBytes` and when the stored file `Expires`. The name comes from the site the browser visited: show it, but do not build a path from it, which is why the sample names the files after `Id`.
 
-Writing to a `.part` file first protects against interrupted transfers, because `CopyDownloadToAsync` and `CopyUsageCsvToAsync` leave the destination stream open and can leave partial bytes if the connection drops mid-stream.
+To pass a file on without storing it, open it. `OpenDownloadStreamAsync` reads the metadata, then returns a `HotkeyDownloadStream`: a read-only stream over the response, with the metadata in `Download`:
+
+```csharp
+app.MapGet("/files/{downloadId}", async (string downloadId, HotkeyClient hotkey, CancellationToken cancellationToken) =>
+{
+    // Check first that this download belongs to the signed-in user.
+    HotkeyDownloadStream file = await hotkey.OpenDownloadStreamAsync(downloadId, cancellationToken);
+    return Results.Stream(file, "application/octet-stream", fileDownloadName: file.Download.Name);
+});
+```
+
+ASP.NET Core disposes the stream after the answer. Anywhere else, dispose it yourself (`await using`), because it holds a connection.
+
+To write into a stream of your own, such as a blob upload, use `CopyDownloadToAsync` or `CopyUsageCsvToAsync`. They leave the stream open. If the copy fails, a stream that can seek gets back the length and the position it had, so nothing partial is left at its end. A stream that cannot seek, such as a network stream, can keep partial bytes.
 
 To query structured usage metrics or export usage as CSV:
 
@@ -267,9 +269,15 @@ foreach (HotkeyUsage row in usage.Data)
     Console.WriteLine($"{row.ExternalId ?? row.Browser?.Id}: {row.AwakeMinutes} min awake, {row.Asks} asks, {row.DownloadBytes} bytes");
 }
 
-await using var csv = File.Create("usage-november.csv");
-await hotkey.CopyUsageCsvToAsync(csv, from: new DateOnly(2026, 11, 1), to: new DateOnly(2026, 11, 30), cancellationToken: cancellationToken);
+await hotkey.ExportUsageCsvToFileAsync(
+    "usage-november.csv",
+    from: new DateOnly(2026, 11, 1),
+    to: new DateOnly(2026, 11, 30),
+    overwrite: true,
+    cancellationToken: cancellationToken);
 ```
+
+`ExportUsageCsvToFileAsync` writes the file the same way as `DownloadToFileAsync`.
 
 `GetUsageAsync` returns a `HotkeyUsagePage`: the rows, the period (`From` and `To`) and `Total`, the totals as the raw JSON Hotkey returns. A row is about one browser (a `HotkeyBrowserRef`, with its ID, name and external ID), or about one external ID with `groupByExternalId: true`.
 

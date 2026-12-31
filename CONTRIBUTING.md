@@ -60,12 +60,13 @@ flowchart LR
 | :--- | :--- |
 | `src/Klyroo.Hotkey/HotkeyClient.cs` | The public operations: workspace, browsers, tabs, asks, sign-ins, embeds, downloads, events, usage, agent keys and webhook endpoints, with their argument checks. |
 | `src/Klyroo.Hotkey/HotkeyClient.Transport.cs` | The HTTP side: the base address, the bearer and `Idempotency-Key` headers, the retry loop, error reading (bounded to 64 KiB), query strings, paging and the resource ID and header token checks. |
+| `src/Klyroo.Hotkey/HotkeyDownloadStream.cs` | The stream of an opened download, with its metadata. |
 | `src/Klyroo.Hotkey/Contracts.cs` | The request and response models. Types that carry a link, a token or a secret are classes rather than records, so their `ToString()` does not print it. |
 | `src/Klyroo.Hotkey/HotkeyJsonContext.cs` | The source-generated `System.Text.Json` context (snake_case names, nulls omitted). A new contract type must be added here. |
 | `src/Klyroo.Hotkey/HotkeyWebhook.cs` | `VerifyAndRead`: the HMAC-SHA256 check of the raw body, the five-minute window and the parsing of the event. |
 | `src/Klyroo.Hotkey/HotkeyServiceCollectionExtensions.cs` | `AddKlyrooHotkey`: the named `HttpClient`, its `SocketsHttpHandler` settings and the typed client. |
 | `src/Klyroo.Hotkey/HotkeyException.cs` | The error type, with the Hotkey error code, request ID, retry delay and existing browser ID. |
-| `tests/Klyroo.Hotkey.Tests` | `HotkeyTests.cs` (registration, retries, conflicts, paging, downloads, webhooks) and `HotkeySecurityTests.cs` (header injection, path injection, bounded error bodies, webhook replay and tampering). |
+| `tests/Klyroo.Hotkey.Tests` | `HotkeyTests.cs` (registration, retries, conflicts, paging, downloads, webhooks), `HotkeySecurityTests.cs` (header injection, path injection, bounded error bodies, webhook replay and tampering) and `HotkeyDownloadTests.cs` (interrupted copies, files, opened streams). `TestSupport.cs` has the fake handler to reuse. |
 | `examples/HandoffExample` | A console app that runs a handoff from end to end against simulated answers, with no key. CI runs it. |
 | `skills/klyroo-hotkey/SKILL.md` | The skill file that tells AI coding agents how to use the package. |
 | `assets/hotkey.png` | The package icon, packed into the `.nupkg`. |

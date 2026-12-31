@@ -103,8 +103,8 @@ Persist the operation IDs and use the same ID and request body if the caller ret
 | Browsers | List, page, provision by external ID, update locale and metadata, wake, sleep, delete, and list tabs |
 | Human handoffs | Create, find, cancel or renew an ask, list saved sign-in metadata and forget a saved sign-in |
 | Live view | Configure workspace origins, create an expiring view or interactive embed, list, inspect and revoke embeds |
-| Files | List and stream browser downloads, including saved PDFs, and delete files |
-| Events and usage | Read the event cursor, query usage or stream its CSV export |
+| Files | List browser downloads, including saved PDFs, save them to a file in one step, open or copy them as a stream, and delete them |
+| Events and usage | Read the event cursor, query usage, stream its CSV export or save it to a file |
 | Access and delivery | Read workspace and account, issue and revoke browser-scoped keys, manage webhook endpoints and verify deliveries |
 
 Browser execution and session storage are provided by Hotkey. Site permissions, camera and microphone, passkeys, proxy routing and billing are managed through Hotkey itself. See the [HTTP API](https://docs.hotkey.so/api) and [embed documentation](https://docs.hotkey.so/embed).
@@ -113,7 +113,7 @@ Browser execution and session storage are provided by Hotkey. Site permissions, 
 
 Pass the raw request bytes and the `Hotkey-Signature` header to `HotkeyWebhook.VerifyAndRead` before JSON parsing. Reject a null result. The verifier checks HMAC-SHA256 and a five-minute window, and accepts the delivery when any of the header's `v1` signatures matches. To rotate the secret, pass the old and the new secret together during the switch. Deduplicate using the authenticated event's `Id` in your durable queue or database, then return 2xx once you have recorded it. The API key and the endpoint's webhook secret are separate credentials. See the [delivery contract](https://docs.hotkey.so/webhooks).
 
-The client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. Embed creation is sent once because every call mints a new token. Stream copies leave the destination open and can leave partial bytes if the connection is interrupted.
+The client retries safe reads and supported idempotent writes a maximum of twice. It honors retry delays up to 30 seconds and returns longer delays in `HotkeyException.RetryAfter`. Embed creation is sent once because every call mints a new token. `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` write a file that is complete or absent. Copies to a stream leave it open, and undo a failed copy if the stream can seek.
 
 ## Documentation
 

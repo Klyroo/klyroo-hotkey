@@ -41,7 +41,7 @@ Call `RenewAskLinkAsync(askId, idempotencyKey)` to issue a new expiring link and
 
 - **Server-side only.** `Klyroo.Hotkey` cannot be used directly from Blazor WebAssembly or client devices because it requires secret API credentials.
 - **No browser execution inside .NET.** Cloud browser hosting, site permissions, camera/microphone, passkeys, proxy routing and billing are managed by Hotkey itself.
-- **Stream copies are not transactional.** `CopyDownloadToAsync` and `CopyUsageCsvToAsync` leave the destination stream open and can leave partial bytes if the HTTP connection drops mid-stream.
+- **A copy to a stream that cannot seek is not undone.** If the connection drops, `CopyDownloadToAsync` and `CopyUsageCsvToAsync` can leave partial bytes in a network stream. A stream that can seek gets its length and position back, and `DownloadToFileAsync` and `ExportUsageCsvToFileAsync` never leave half a file.
 
 ## Questions
 

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,6 +10,7 @@ namespace Klyroo.Hotkey;
 public sealed partial class HotkeyClient
 {
     private const int MaxErrorBodyBytes = 64 * 1024;
+    private const int CopyBufferBytes = 80 * 1024;
     private static readonly Uri Api = new("https://console.hotkey.so/v1/");
 
     private readonly HttpClient _http;
@@ -33,7 +35,7 @@ public sealed partial class HotkeyClient
     /// <remarks>
     /// A response whose <c>Content-Length</c> is larger is rejected before it is read; a body without a length is counted as it is read.
     /// Either way the call throws <see cref="InvalidDataException"/>. Error bodies have their own 64 KiB limit, and
-    /// <see cref="CopyDownloadToAsync"/> and <see cref="CopyUsageCsvToAsync"/> stream into your destination without this limit.
+    /// downloads and CSV exports are streamed without this limit.
     /// Set it before you share the client between threads.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is zero or negative.</exception>
@@ -88,7 +90,7 @@ public sealed partial class HotkeyClient
 
         // A chunked or decompressed body has no length to check up front, so count the bytes as they are read.
         var body = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        using var bounded = new StreamContent(new BoundedReadStream(body, limit));
+        using var bounded = new StreamContent(new ResponseStream(body, limit, null));
         bounded.Headers.ContentType = response.Content.Headers.ContentType;
         return await bounded.ReadFromJsonAsync(responseTypeInfo, cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Hotkey returned an empty JSON result.");
@@ -107,8 +109,124 @@ public sealed partial class HotkeyClient
         ArgumentNullException.ThrowIfNull(destination);
         if (!destination.CanWrite)
             throw new ArgumentException("The destination stream must be writable.", nameof(destination));
+        var canRollBack = destination.CanSeek;
+        var (length, position) = canRollBack ? (destination.Length, destination.Position) : default;
+        try
+        {
+            await CopyBodyAsync(path, destination, accept, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            if (canRollBack)
+                RollBack(destination, length, position);
+            // HttpContent.CopyToAsync reports an error of the destination this way too.
+            if (error is IOException or ObjectDisposedException)
+                throw new HttpRequestException("The response could not be copied to the destination stream.", error);
+            throw;
+        }
+    }
+
+    private async Task SaveToFileAsync(string route, string path, bool overwrite, string accept, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var file = Path.GetFullPath(path);
+        if (Path.GetFileName(file).Length == 0)
+            throw new ArgumentException("The path must name a file.", nameof(path));
+        if (!overwrite && File.Exists(file))
+            throw new IOException($"The file '{file}' already exists.");
+
+        // In the folder of the destination, so that the move stays on one volume and is atomic.
+        var partial = Path.Combine(Path.GetDirectoryName(file)!, $".{Guid.NewGuid():N}.part");
+        try
+        {
+            var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous);
+            await using (output.ConfigureAwait(false))
+            {
+                await CopyBodyAsync(route, output, accept, cancellationToken).ConfigureAwait(false);
+                await output.FlushAsync(cancellationToken).ConfigureAwait(false);
+                // Reach the disk before the move, or a power cut could leave the final name on an incomplete file.
+                output.Flush(flushToDisk: true);
+            }
+            File.Move(partial, file, overwrite);
+        }
+        catch
+        {
+            DeletePartial(partial);
+            throw;
+        }
+    }
+
+    private async Task<HotkeyDownloadStream> OpenAsync(HotkeyDownload download, string path, CancellationToken cancellationToken)
+    {
+        var response = await SendAsync(HttpMethod.Get, path, null, null, "*/*", cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return new HotkeyDownloadStream(download, await OpenBodyAsync(response, cancellationToken).ConfigureAwait(false), response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    private async Task CopyBodyAsync(string path, Stream destination, string accept, CancellationToken cancellationToken)
+    {
         using var response = await SendAsync(HttpMethod.Get, path, null, null, accept, cancellationToken).ConfigureAwait(false);
-        await response.Content.CopyToAsync(destination, cancellationToken).ConfigureAwait(false);
+        var body = await OpenBodyAsync(response, cancellationToken).ConfigureAwait(false);
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyBufferBytes);
+        try
+        {
+            while (true)
+            {
+                int read;
+                try
+                {
+                    read = await body.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+                }
+                catch (IOException error)
+                {
+                    // Keep a lost connection apart from an error of the destination, such as a full disk.
+                    throw new HttpRequestException((error as HttpIOException)?.HttpRequestError ?? HttpRequestError.Unknown,
+                        "The connection was lost while the response was copied.", error);
+                }
+                if (read == 0)
+                    return;
+                await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static async Task<Stream> OpenBodyAsync(HttpResponseMessage response, CancellationToken cancellationToken) =>
+        new ResponseStream(await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), long.MaxValue, response.Content.Headers.ContentLength);
+
+    private static void RollBack(Stream destination, long length, long position)
+    {
+        try
+        {
+            destination.SetLength(length);
+            destination.Position = position;
+        }
+        catch (Exception error) when (error is IOException or NotSupportedException or ObjectDisposedException)
+        {
+            // The caller needs the error of the copy, not this one.
+        }
+    }
+
+    private static void DeletePartial(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // The caller needs the error of the copy, not this one.
+        }
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, byte[]? payload, string? idempotencyKey, string accept, CancellationToken cancellationToken)
@@ -251,8 +369,8 @@ public sealed partial class HotkeyClient
         }
     }
 
-    // Counts the bytes read from a response body and throws once they pass the limit.
-    private sealed class BoundedReadStream(Stream inner, long limit) : Stream
+    // Counts the bytes read from a response body, and throws once they pass the limit or if the body ends before the announced length.
+    private sealed class ResponseStream(Stream inner, long limit, long? announced) : Stream
     {
         private long _total;
 
@@ -267,15 +385,15 @@ public sealed partial class HotkeyClient
             set => throw new NotSupportedException();
         }
 
-        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count));
+        public override int Read(byte[] buffer, int offset, int count) => Count(inner.Read(buffer, offset, count), count);
 
-        public override int Read(Span<byte> buffer) => Count(inner.Read(buffer));
+        public override int Read(Span<byte> buffer) => Count(inner.Read(buffer), buffer.Length);
 
         public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            Count(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false));
+            Count(await inner.ReadAsync(buffer.AsMemory(offset, count), cancellationToken).ConfigureAwait(false), count);
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            Count(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false));
+            Count(await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false), buffer.Length);
 
         public override void Flush()
         {
@@ -294,9 +412,11 @@ public sealed partial class HotkeyClient
             base.Dispose(disposing);
         }
 
-        private int Count(int read)
+        private int Count(int read, int requested)
         {
             _total += read;
+            if (read == 0 && requested > 0 && _total < announced)
+                throw new HttpIOException(HttpRequestError.ResponseEnded, $"The response ended after {_total} of {announced} bytes.");
             return _total > limit ? throw ResponseTooLarge(limit) : read;
         }
     }
