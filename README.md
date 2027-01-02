@@ -65,7 +65,7 @@ To try a change of this repository in your app, build the package to a local fol
 
 ```bash
 dotnet pack src/Klyroo.Hotkey -c Release -o artifacts
-dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.1.0-preview.4 --no-restore
+dotnet add /path/to/Server.csproj package Klyroo.Hotkey --version 0.2.0-preview.1 --no-restore
 dotnet restore /path/to/Server.csproj --source "$PWD/artifacts" --source https://api.nuget.org/v3/index.json
 ```
 

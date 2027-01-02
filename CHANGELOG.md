@@ -4,6 +4,8 @@ All notable changes to `Klyroo.Hotkey` are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0-preview.1]
+
 ### Added
 
 - Guides to check the account behind a key and to read a list page by page, and a place in a guide for every public type.
